@@ -51,7 +51,7 @@ unreferenced high-score name entry (&16874), `frame_end` (&16964), `quit` (&16A2
 (&17554) and `joystick_read` (&176D8). That is all the game's code. The
 name entry is kept as a section that nothing goes to, as in the
 original; the full game uses it after a high score. The SDL3 host
-captures the mouse, which steers the ship, and passes typed characters
+captures the mouse on a click, which steers the ship, and passes typed characters
 to the game's keyboard buffer through the `read_key` service for name
 entry.
 

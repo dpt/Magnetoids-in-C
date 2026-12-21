@@ -44,7 +44,8 @@ typedef struct host
   u8               buffer[32]; /* the keyboard buffer */
   int              buffer_in;  /* where the next character goes */
   int              buffer_out; /* where the next character comes from */
-  jmp_buf          quit;       /* where vsync goes when the window closes */
+  bool             swallow;    /* the capture click's buttons are held */
+  jmp_buf         quit;       /* where vsync goes when the window closes */
 }
 host_t;
 
@@ -136,16 +137,27 @@ keymap[] =
 
 static int key_pressed(void *opaque, int key)
 {
+  host_t              *host;
   const bool          *keys;
   SDL_MouseButtonFlags buttons;
   size_t               i;
 
-  (void) opaque;
+  host = opaque;
 
-  /* Mouse buttons: 9 Select, 10 Menu, 11 Adjust. */
+  /* Mouse buttons: 9 Select, 10 Menu, 11 Adjust. They count only while
+   * the mouse is captured, and not until the click that captured it has
+   * been let go. */
   if (key >= 9 && key <= 11)
   {
+    if (!SDL_GetWindowRelativeMouseMode(host->window))
+      return 0;
     buttons = SDL_GetMouseState(NULL, NULL);
+    if (host->swallow)
+    {
+      if (buttons != 0)
+        return 0;
+      host->swallow = false;
+    }
     return (key == 9 && (buttons & SDL_BUTTON_LMASK)) ||
            (key == 10 && (buttons & SDL_BUTTON_MMASK)) ||
            (key == 11 && (buttons & SDL_BUTTON_RMASK));
@@ -216,6 +228,16 @@ static void vsync(void *opaque)
       longjmp(host->quit, 1);
     if (event.type == SDL_EVENT_KEY_DOWN)
       buffer_key(host, event.key.key);
+    /* The game steers by mouse motion, so a click captures the mouse and
+     * losing focus lets it go. */
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+        !SDL_GetWindowRelativeMouseMode(host->window))
+    {
+      SDL_SetWindowRelativeMouseMode(host->window, true);
+      host->swallow = true;
+    }
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST)
+      SDL_SetWindowRelativeMouseMode(host->window, false);
   }
 
   display = magnetoids_display(host->game);
@@ -252,11 +274,14 @@ static u32 centiseconds(void *opaque)
 /** Relative mouse motion; SDL's y runs down, RISC OS's up. */
 static void mouse_motion(void *opaque, int *dx, int *dy)
 {
-  float x;
-  float y;
+  host_t *host;
+  float   x;
+  float   y;
 
-  (void) opaque;
+  host = opaque;
   SDL_GetRelativeMouseState(&x, &y);
+  if (!SDL_GetWindowRelativeMouseMode(host->window))
+    x = y = 0; /* not captured: the pointer is the user's */
   *dx = (int) x;
   *dy = (int) -y;
 }
@@ -377,9 +402,6 @@ int main(int argc, char *argv[])
   {
     fprintf(stderr, "No sound: %s\n", SDL_GetError());
   }
-
-  /* The game steers by mouse motion, so capture the mouse. */
-  SDL_SetWindowRelativeMouseMode(host.window, true);
 
   host.game = magnetoids_create(path, &services);
   if (host.game == NULL)

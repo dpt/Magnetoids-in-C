@@ -87,7 +87,8 @@ build\Debug\magnetoids.exe "path\to\!Mgntoids\Maincode"
 ```
 
 The window shows the 320 × 256 mode 13 screen at twice its size, and can
-be resized. The host captures the mouse. Escape quits from the title
+be resized. Click in the window to capture the mouse; switching to another
+window lets it go. Escape quits from the title
 screen.
 
 ### Controls
