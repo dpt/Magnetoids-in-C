@@ -898,7 +898,5 @@ it. They say "quirk preserved" or "bug preserved". Examples:
 ## Licence
 
 The reverse engineering, documentation and port are under the MIT licence.
-See `LICENSE`. The original Magnetoids files (`proggy.bin`, `loadcode.bin`,
-`title.mid` and the contents of `original/`) are not covered. They remain the
-work of their authors and are distributed under the terms in the game's
-`!Help` file.
+See `LICENSE`. The licence does not cover the original Magnetoids game or
+anything made from it. Those files are not in this repository.
