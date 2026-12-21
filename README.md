@@ -59,8 +59,8 @@ CTest skips each test whose file is missing.
 ## Running
 
 ```sh
-./build/magnetoids path/to/!MGNTOIDS/Proggy      # the demo
-./build/magnetoids path/to/!Mgntoids/Maincode    # the full game
+./build/magnetoids path/to/!MGNTOIDS/Proggy    # the demo
+./build/magnetoids path/to/!Mgntoids/Maincode  # the full game
 ```
 
 The window shows the 320 × 256 mode 13 screen at twice its size, and can
@@ -73,14 +73,13 @@ Space on the title screen opens the variations menu. There, the cursor
 keys choose the ship, the controls, the sensitivity and the
 auto-centring. Fire starts a game.
 
-|               | Keyboard A | Keyboard B | Mouse         |
-| ------------- | ---------- | ---------- | ------------- |
-| Turn left     | Z          | ,          | Move left     |
-| Turn right    | X          | .          | Move right    |
-| Nose up, down | /, '       | X, S       | Move up, down |
-| Thrust        | Space      | Space      | Left button   |
-| Fire lasers   | Return     | A          | Right button  |
-| Fire missile  | Shift      | /          | Middle button |
+|                  | Keyboard A | Keyboard B | Mouse            |
+| ---------------- | ---------- | ---------- | ---------------- |
+| Turn left, right | Z X        | , .        | Move left, right |
+| Nose up, down    | / '        | X S        | Move up, down    |
+| Thrust           | Space      | Space      | Left button      |
+| Fire lasers      | Return     | A          | Right button     |
+| Fire missile     | Shift      | /          | Middle button    |
 
 One ship yaws to turn and the other rolls. During play, Cursor Up and
 Down move the camera, F1 pauses (Space to go on) and Escape ends the game.
