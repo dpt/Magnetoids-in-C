@@ -1,0 +1,54 @@
+# seeds.txt -- extra entry points and data for tools/disarm.py
+# address  kind  [count]  [name]
+
+# Embedded RISC OS module "DSymphonyPlayer 1.00 (22 Feb 1993)".
+# The module header starts at &49E70. The offsets come from that header.
+0x49E70  data   11  DSym_ModuleHeader
+0x4A20C  func   1   DSym_Init
+0x4A298  func   1   DSym_Final
+0x4A1B4  func   1   DSym_Service
+0x4A2A8  func   1   DSym_SWIHandler
+
+# Code that nothing references. It is listed so that it is decoded and can be
+# documented. No branch, pointer or ADR to these addresses exists in the file.
+0x16874  code   1   unreferenced_16874
+0x4EBE8  code   1   unreferenced_4EBE8
+
+# Tables of constants. The code at &51DB8..&51E04 and &51FB4 indexes them and
+# writes the values into other code and data (self-modification).
+# The table at &52004 holds instruction words that &51FB4 copies into code.
+# Entry 0 (&52004, LDMFD sp!, {r0-r12, pc}^) is also executed: it is the
+# return after the BL at &52000. The other entries are data only.
+0x52008  data   8
+0x52030  data   1
+0x52040  data   1
+0x52050  data   1
+0x52060  data   1
+
+# Unrolled sample-mixing loops of the music player, 208 steps each. The zero
+# words are patch slots. At &51D48 the player fills every slot with
+# "STRB r0, [r12], #n" before it uses a loop. They are entered by computed
+# address.
+0x4A688  code   1   DSym_MixLoop_A
+0x4B394  code   1   DSym_MixLoop_B
+0x4BED8  code   1   DSym_MixLoop_C
+0x4D260  code   1   DSym_MixLoop_D
+
+# Small code runs that the tracer cannot reach. &50FD8 follows a jump-table
+# case. &51AC8 is a whole routine (fade four channel values towards zero)
+# with no branch or address reference in the file.
+0x50FD8  code   1
+0x51AC8  code   1   unreferenced_51AC8
+
+# Patch slots in the mixing loops: address patch COUNT STRIDE FILLED-BY.
+# The loop at &51D48 writes one STRB instruction into each slot.
+0x4A68C  patch  208  0x10  &51D54
+0x4B398  patch  208  0x0C  &51D58
+0x4BEDC  patch  208  0x18  &51D4C
+0x4D268  patch  208  0x14  &51D50
+0x4A548  patch  4    4     &51D78
+0x4A658  patch  4    4     &51D7C
+
+# Two words of byte data between routines. &4A5FC reads bytes from here and
+# &51BAC uses the address as a base.
+0x4E4A0  data   2

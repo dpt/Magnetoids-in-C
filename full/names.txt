@@ -1,0 +1,1418 @@
+# names.txt -- names and comments for tools/disarm.py (--names).
+# Keywords: workspace, ws, label, note, "|" (comment lines above an address).
+# See load_names() in tools/disarm.py.
+
+# In the game code r12 always points to the workspace at &17704.
+workspace 0x19B50 0xA000 0x19B20
+
+# ---------------------------------------------------------------------------
+# Software floating point. See "Floating point" in README.md.
+# A number is two words (m, e): value = m * 2^-e. m is a signed mantissa,
+# normalised so that &8000 <= |m| <= &FFFF; zero is m = 0.
+macro FADD   0xABD8 36  (r2,r3) := (r2,r3) + (r0,r1), then normalise
+macro FMULSP 0xAB94 17  (r0,r1) := (r0,r1) * (sp,lr)
+# FMUL3 puts the product in a third pair and keeps both operands.
+macro FMUL3  0xC1E4 18  (sp,lr) := (r4,r5) * (r9,r10)
+# ITOF converts an integer to a float; zero becomes (&8000, &7D), about 2^-110.
+macro ITOF   0x12978 82 (r0,r1) := float(r4)
+
+# ---------------------------------------------------------------------------
+# Workspace fields. Offsets are from the workspace base (r12).
+ws 0x0 4 saved_sp         # sp on entry, for the exit
+ws 0x4 4 saved_lr         # lr on entry, for the exit
+ws 0x10 16 scratch         # parameter block for OS_Word and OS_ReadVduVariables; the leaf routines keep lr in its first word
+ws 0x70 4 osword_block
+ws 0xC4 4 flash            # palette flash index, stepped towards 0 each frame
+ws 0xCC 4 game_state       # 0 = title, 1 = playing, 2 = name entry
+ws 0xD0 4 control          # 0 mouse, 1 Joystick_Read, 2 &33A0000 joystick, 3 keys ' / X Z, 4 keys S X . ,
+ws 0xD4 4 turn_speed       # 8..&40; also the mouse speed (OS_Word &15,2)
+ws 0xD8 4 inertia          # rates *= inertia/256 each frame; &C0..&100
+ws 0xDC 4 ship             # 0 or 1: which ship; ship 1 rolls instead of yaws
+ws 0xE0 4 ship_anim        # ship-change animation on the title screen
+ws 0xE4 4 menu_row         # row of the variations menu, 0..3
+ws 0xE8 4 turn_keys        # 4 negated INKEY numbers: pitch +, pitch -, yaw +, yaw -
+ws 0xEC 4 turn_keys_3      # turn_keys for control 1..3: ' / X Z
+ws 0xF0 4 turn_keys_4      # turn_keys for control 4: S X . ,
+ws 0xF4 4 joy_fire         # joystick fire button state
+ws 0xF8 4 thrust_key       # INKEY number: Select, or Space
+ws 0xFC 4 fire_key         # INKEY number: Adjust, Return or A; also starts the game
+ws 0x100 4 special_key      # INKEY number: Menu, Shift or /
+ws 0x10C 4 level            # -1 at the start of a game; +1 when the rock lists are empty
+ws 0x130 4 lives            # 2 at the start; < 0 ends the game
+ws 0x134 4 countdown        # delay before the next level or the respawn; reset to &50
+ws 0x140 4 display_bank     # bank shown (OS_Byte &71); the game draws in the other
+ws 0x13C 4 face_list        # pointer to the visible-face list (8 bytes an entry)
+ws 0x144 4 screen           # screen base address (OS_ReadVduVariables &95)
+ws 0x148 4 screen_size      # OS_ReadDynamicArea 2
+ws 0x14C 4 is_arm3          # 1 = fast CPU (ARM3), 0 = ARM2; timed at start-up
+ws 0x160 4 specials         # launches left of object 6 (copy of the ship)
+ws 0x154 4 rng              # random number state
+ws 0x158 4 rng_taps         # feedback value for the random number generator
+ws 0x190 1 volume           # current music volume
+ws 0x191 1 volume_2
+ws 0x194 4 volume_target    # target music volume; 0 when a joystick button is pressed
+ws 0x108 4 name_pos         # high-score name entry: characters in the name, where the "<" cursor is; 0..9
+ws 0x198 4 name_buffer      # high-score name entry: address of the name; nothing sets it
+ws 0x274 4 flash_colours    # table of colour words for the screen clear
+ws 0x2A4 120 objects          # object pointers, relocated at start-up, ending &80000000; [0] = player ship
+ws 0x8AC 80 enemies         # object pointers ending &80000000: the active objects that are not rocks; room for 19 and the end marker
+ws 0x8FC 96 rocks           # object pointers ending &80000000: the active rocks (types &10-&1F); empty = level clear; room for 23 and the end marker
+ws 0x6A28 0x13B0 font       # 45 characters, '0' to '\', &70 bytes each: 7 rows x (data0, mask0, data1, mask1)
+
+# ---------------------------------------------------------------------------
+# Start-up and main loop.
+label 0xA000 start
+| 0xA000 Start-up. r12 := workspace; save sp and lr; select mode 13 with the
+| 0xA000 shadow bank (VDU 22,15 then VDU 22,&8D); remove the cursors; probe
+| 0xA000 for the &33A0000 joystick; read the screen address; relocate the
+| 0xA000 program; time the CPU to tell an ARM2 from an ARM3; set up the
+| 0xA000 object tables and start the music player.
+label 0xA1E0 main_loop
+| 0xA1E0 Main loop, once a frame. Step the flash index towards 0; clear the
+| 0xA1E0 screen with the colour word from flash_colours (unrolled STM of 12
+| 0xA1E0 registers); advance the random number generator; move the music
+| 0xA1E0 volume towards its target; then act on game_state.
+
+# ---------------------------------------------------------------------------
+# Drawing helpers. In all of them r9 is the screen address and sp is used as
+# a source pointer, not as a stack. A row of mode 13 is &140 bytes.
+label 0x18C00 text_plot
+| 0x18C00 Draw a string with a mask. sp -> string bytes, r9 -> screen.
+| 0x18C00 ' ' moves r9 on 8 bytes; &FF ends the string. Each character is
+| 0x18C00 ch - '0' into the font (ws.font): 7 rows of (data0, mask0, data1, mask1).
+label 0x18D1C text_shadow
+| 0x18D1C As text_plot, but only ORs the mask words: a silhouette of the text.
+label 0x18E00 block12_copy
+| 0x18E00 Copy a 12 x 12 pixel block without a mask from sp to r9.
+label 0x18E80 sprite12_nomask
+| 0x18E80 Draw a 12 x 12 masked-format sprite without its mask: of each
+| 0x18E80 24-byte source row it stores words 0, 2 and 4.
+label 0x18F18 sprite12_masked
+| 0x18F18 Draw a 12 x 12 sprite with its mask. Each source row is 24 bytes of
+| 0x18F18 (data, mask) x 3: screen := (screen BIC mask) ORR data.
+label 0x19104 clear_rect12
+| 0x19104 Clear a rectangle 12 rows high and r8 bytes wide at r9.
+label 0x192FC object_transform
+| 0x192FC Transform and project a 3D object; r8 -> model.
+| 0x192FC Rotate the vertices (model+&D4, triples ending &80000000) about two
+| 0x192FC axes with the sine table at ws+&1275C, project them with perspective,
+| 0x192FC then walk the face list: cull back faces and faces with z < 10, and
+| 0x192FC add each visible face to the list at ws.face_list.
+label 0x195F8 rle_plot
+| 0x195F8 Draw run-length data from sp at r9: (x offset, count) then the bytes;
+| 0x195F8 each run moves up a row. A count of 0 ends it.
+label 0x19628 rect_copy
+| 0x19628 Copy a rectangle without a mask. sp -> {width, height} then the data.
+label 0x19688 rect_copy_masked
+| 0x19688 Copy a rectangle with a mask. sp -> {width, height} then (data, mask) words.
+label 0x199A0 joystick_probe
+| 0x199A0 Probe for the joystick interface at &33A0000 (the Econet slot). In SVC
+| 0x199A0 mode, read its registers at +0, +4, +8 and +&C. Store the result byte
+| 0x199A0 in the word at &176D4: 0 = present.
+label 0x19B24 joystick_read
+| 0x19B24 Read the &33A0000 joystick: 0 if absent, else [&33A0004] AND &1F.
+| 0x19B24 Bit 3 = right, bit 2 = left, bit 0 = up, bit 1 = down, bit 4 = fire.
+
+# ---------------------------------------------------------------------------
+# A possible fault in the original.
+note 0x10674 r12 is still a float exponent here if all three vectors at r8+&8C, &A4 and &BC have x = 0
+
+# ---------------------------------------------------------------------------
+# Music player. The game calls the embedded DSymphonyPlayer's SWI handler
+# through &49E9C with the SWI offset in r11. Names from its SWI name table.
+label 0x4D440 dsym_call
+callnames 0x4D440 r11 DSym Load,RestartSong,Vol,Stereo,CutNote,PlayInstrPacked,PlayInstr,ResetParams,FlushOutput,FreezeOutput,UpCallVector,MaskVoice,SongPos,TuneControl,Pause,Voices,Wait,IntState,NoteInfo,VuBar,Loop,BufferAddress,VuGravity,SampleRate,Configure,Params,TuneInfo,PlaySingle,DefaultStereo
+
+label 0xA360 play_state
+| 0xA360 game_state 1 (playing). When both object lists are empty and the
+| 0xA360 countdown has run out: start the next level. level += 1; write the
+| 0xA360 level number as text (OS_BinaryToDecimal); play the level music
+| 0xA360 (song positions 26 to 32), with other positions at levels 2, 13, 15
+| 0xA360 and 17.
+label 0xA564 player_dead_check
+| 0xA564 If the player ship is not active (byte +&19 = 0): fade the music, wait
+| 0xA564 for the countdown, then lives -= 1. With lives < 0, game_state := 0 and
+| 0xA564 every object in the lists is cleared; else respawn at a random place.
+label 0x18B14 frame_end
+| 0x18B14 End of a frame. Show the bank just drawn (OS_Byte &71) and draw into
+| 0x18B14 the other (screen +/- &14000). Wait for the vertical sync (OS_Byte &13);
+| 0x18B14 wait again if less than 3 cs passed (5 cs in game_state 2). Reset the
+| 0x18B14 timer (OS_Word 4). Escape (INKEY -113): quit from the title, end the
+| 0x18B14 game when playing.
+label 0x18BD8 quit
+| 0x18BD8 Stop the player, restore Escape (OS_Byte &C8) and return to the caller.
+note 0x18A24 high-score name entry: reads keys with OS_Byte &91 into a 9-character name; sets game_state 0 when done.
+
+label 0xB200 player_input
+| 0xB200 Read the controls for ws.control and add them to the ship's turn
+| 0xB200 rates: +&80 pitch, +&88 yaw (+&84 roll for ship 1). Each rate is
+| 0xB200 multiplied by ws.inertia/256 and kept below &600 in size. Then thrust
+| 0xB200 (ws.thrust_key: flag +&1B), fire (ws.fire_key or the joystick button,
+| 0xB200 with a reload count at +&2C) and the special (ws.special_key).
+| 0xB2CC Control 1: Acorn joystick (Joystick_Read). Dead zone +/-&20.
+| 0xB380 Control 2: the &33A0000 joystick.
+| 0xB418 Controls 3 and 4: four keys from ws.turn_keys.
+label 0xBD90 special_launch
+| 0xBD90 Special key: if any are left and object 6 is not active, copy the
+| 0xBD90 ship's position, orientation and speed into object 6 and launch it.
+| 0xBF0C F1 pauses the game until Space or Select is pressed (a busy loop).
+label 0x185BC options_menu
+| 0x185BC Title screen variations menu. Cursor Up/Down choose a row
+| 0x185BC (ws.menu_row); Cursor Left/Right change it: 0 = ship, 1 = control
+| 0x185BC method (which also sets the keys and the inertia), 2 = turn speed,
+| 0x185BC 3 = inertia.
+
+ws 0x104 4 title_page       # title screen page: 0 credits, 1 high scores, 2 variations menu; Space picks 2; cleared at respawn
+ws 0x110 4 wave_pos         # next entry of the level's spawn list, 0..16
+ws 0x114 4 spawn_timer      # frames to the next spawn (&3C between spawns)
+ws 0x118 4 message          # message to show: 0 = level number, 4 = game over
+ws 0x11C 4 message_time     # frames left to show the message
+ws 0xA78 4 active           # object pointers ending &80000000: the objects in play, [0] = ship; 8 words up to cam_ring
+ws 0xC00 0xC0 spawn_table   # 64 bytes a level, entries 1-16 (word 0 unused): byte 0 = object type (&FF none), byte 2 = +&1F. The code allows 20 levels, but the demo holds only levels 1-3: its time limit ends play before level 4, whose entries would come from sprite_offsets and shades
+ws 0x212C 4 face_store      # face_list points here
+ws 0x53FC 2048 dsym_stack  # the music player's sp (full descending, so its stack lies below); above it, the polygon edge table: 256 rows of two words (one x per side)
+ws 0x4394 16 detail_a       # four &80000000 here cut a list short on an ARM2
+ws 0x49D4 16 detail_b       # four &80000000 here cut a list short on an ARM2
+| 0xA09C Relocate the object table: add the program's start address to each
+| 0xA09C entry up to the &80000000 end marker.
+| 0xA0B8 Time the CPU: set the interval timer to 0 (OS_Word 4), count down
+| 0xA0B8 from &80000, read the timer (OS_Word 3). More than &F centiseconds
+| 0xA0B8 means an ARM2. Print the matching "switching to ARMn mode" text.
+| 0xA114 ARM2 only: write end markers into two lists, so that less is drawn.
+| 0xA138 Pause so that the message can be read, longer on an ARM3.
+| 0xA148 The active list holds only the ship. Set the ship's turn rates,
+| 0xA148 type &30 and strength; its position and velocity are 1.0 in each
+| 0xA148 axis. Make face_list empty, then start the music player.
+| 0xA308 Clear the per-frame values; step the random number generator (a
+| 0xA308 shift register: shift left, EOR rng_taps when a 1 falls out).
+| 0xA338 Move the volume one step towards volume_target: 2 a frame on an
+| 0xA338 ARM2, 1 on an ARM3 (an ARM3 runs more frames a second).
+| 0xA578 With no lives left, show the game-over message and fade the music.
+| 0xA598 Wait for the countdown; the music fades to volume &2C meanwhile.
+| 0xA5C4 Lose a life. With lives left, respawn (L_886C).
+| 0xA5E8 Game over: back to the title screen. Remove the rocks and set the
+| 0xA5E8 strength of each object in enemies to -1.
+| 0xA634 Give the ship random turn rates, for the title screen view.
+| 0xA65C Title music: sample period &18 (24 µs), 8 voices, configure,
+| 0xA65C stereo; DSym_PlaySingle positions 0 to &30, looping (r2 = 0). The
+| 0xA65C song's B 0 at the end of position 22 loops it there, so the title
+| 0xA65C tune is positions 0 to 22. Fade the volume up to &40.
+label 0xA8BC respawn
+| 0xA8BC Respawn: the ship is active and is added to the end of the active
+| 0xA8BC list. Full strength; +&30 is 8 for ship 0 and 5 for ship 1.
+| 0xA91C In play (not name entry): move the ship 8192 along z (+&78) and
+| 0xA91C turn it round: negate the second and third rows of its matrix.
+| 0xAA00 Put the mouse back at 0,0 (OS_Word &15,3).
+label 0xAA1C spawn_wave
+| 0xAA1C Every &3C frames spawn the next entry of the level's spawn list
+| 0xAA1C (16 entries; levels above &13 repeat from 6). Find a free object
+| 0xAA1C of the entry's type and start it at the ship's position.
+| 0xAAA8 Most types also take the ship's orientation, random turn rates and
+| 0xAAA8 a random velocity: +/-&8000 x 2^-(9..24) in each axis (64 down to 2^-9).
+| 0xAB54 Copy the ship's position, then move the new object away from it
+| 0xAB54 along the ship's third axis (+&BC): 32768 for type 4, else 8192.
+| 0xAE2C Type 4 brings its escort: each free object of type 5 becomes active
+| 0xAE2C at full strength, at the type 4 position plus its own stored
+| 0xAE2C position (an offset), and joins the enemies list.
+| 0xB060 Activate the new object and add it to the end of its list: types
+| 0xB060 &10-&1F to rocks, all others to enemies. Play the arrival phrase,
+| 0xB060 song position &3F for a rock or &3E for another object, once
+| 0xB060 (DSym_PlaySingle), except on levels 6, &D, &F and &11.
+ws 0xC8 4 cam_ring_pos     # byte offset of the newest entry in cam_ring (step &48)
+ws 0xA98 0xD8 cam_ring      # the ship's last 2 (ARM2) or 3 (ARM3) matrices, &48 bytes each
+ws 0x1A0 36 camera          # 3x3 view matrix, integers scaled by 2^15: the ship's matrix 2-3 frames ago
+ws 0x180 4 view_y           # added to y of each point in camera space
+ws 0x184 4 view_z           # added to z of each point in camera space: the camera distance; -100 at start
+ws 0x188 4 view_z_rest      # view_z returns to this, 4 a frame, when view_z_rate is 0
+ws 0x18C 4 view_z_rate      # Cursor Up and Down change it; damped by &F0/256 each frame
+label 0xB0E8 camera_update
+| 0xB0E8 The camera lags the ship: keep the ship's matrix in a ring of 2
+| 0xB0E8 (ARM2) or 3 (ARM3) entries and view through the oldest one.
+| 0xB140 Turn the oldest matrix into integers (m >> (e - 15), so 1.0 =
+| 0xB140 &8000) into ws.camera; the first two rows are negated.
+| 0xB1B4 Camera distance: view_z moves by view_z_rate within 0..&1000 and
+| 0xB1B4 remembers where it stops; with no rate it returns to view_z_rest.
+ws 0x19C 4 cheat_pos        # letters of cheat_keys typed so far; &14 after a wrong key (no more tries)
+ws 0x150 4 cheat            # 1 when the cheat has been typed: Page Up and Page Down change the level
+ws 0x1352C 17 cheat_keys    # the cheat, as internal key numbers + 1: "GORT THE LEADCOAT"
+| 0xB228 Control 0: the mouse. Read its position (OS_Word &15,4); x / 4
+| 0xB228 is the yaw rate (roll for ship 1), y / 4 the pitch rate.
+| 0xB278 Multiply both by inertia/256 and put the mouse at four times the
+| 0xB278 result (OS_Word &15,3), so that the turn dies away when the mouse
+| 0xB278 is still.
+| 0xB2EC Byte 0 is x, byte 1 is y (signed); byte 2 holds the buttons.
+| 0xB328 Add the rates, multiply by inertia/256 and store them if they stay
+| 0xB328 below &600 in size. The same code follows each joystick reader.
+| 0xB394 Bits: 8 right, 4 left, 1 up, 2 down, &10 fire.
+| 0xB3C0 Add the rates with inertia, as for control 1.
+| 0xB424 Each key in turn: a key that is down sets r4 or r5 to +/-turn_speed.
+| 0x181F8 Play starts: level -1 and the wave finished, so the next frame
+| 0x181F8 starts level 0. Two lives; the camera starts at view_z -51.
+| 0x18260 Clear the 8-character text at ws+&57C0 to spaces. The ship is the
+| 0x18260 only active object, at full strength and with no turn.
+ws 0x13540 52 sounds        # instrument words for DSym_PlayInstrPacked, one per sound effect
+| 0xA400 Start the wave at entry 0. Tune control 0, then DSym_PlaySingle
+| 0xA400 position &40 once (r2 = -1). Stereo 0.
+| 0xA438 Levels 6, &D, &F and &11 (7, 14, 16 and 18 on the screen) loop
+| 0xA438 other positions (r2 = 0): &38-&3C, &36-&37, &2F-&32 and &34-&35.
+label 0xA4AC level_skip
+| 0xA4AC With the cheat on: Page Up (INKEY -64) gives r4 = 0, Page Down
+| 0xA4AC (INKEY -79) r4 = -2; each waits for its key to be released.
+| 0xA4FC level += r4 (at least -1); end the wave (wave_pos &10, spawn_timer
+| 0xA4FC 2), remove the rocks and set the strength of each enemy to -1, so
+| 0xA4FC the next level (level + 1) starts.
+| 0xAA84 Find an inactive object (+&19 = 0) of the entry's type (+&18) in the
+| 0xAA84 object table; give it the entry's byte 2 in +&1F.
+| 0xAB0C Velocity (+&50): three random floats.
+| 0xAB88 Repeated for x, y and z: position += third row (+&BC) x distance.
+| 0xB4A0 Add the rates with inertia, as for control 1.
+| 0xB4F4 Ship 1 has no yaw input: its yaw rate decays by &EB/256 a frame.
+| 0xB520 Thrust key: flag +&1B := 1, and velocity (+&50) += thrust (+&48) x
+| 0xB520 the third row of the matrix (+&BC), the direction of travel.
+| 0xB628 Add the three products to the velocity, one axis at a time.
+label 0xB7E0 fire
+| 0xB7E0 Fire key or joystick button. +&2C is the reload count: a shot
+| 0xB7E0 takes it to -1, a second shot to -2, which reloads it with +&30
+| 0xB7E0 (8 for ship 0, 5 for ship 1); ship 1 reloads after each shot. So
+| 0xB7E0 ship 0 fires pairs. 91F8 counts the reload down to 0.
+| 0xB830 A shot is a free object of type &3F. Play the fire sound.
+| 0xB87C The shot starts at the ship's position, orientation and velocity
+| 0xB87C and joins the active list.
+| 0xB8E0 Ship 0 has two guns: move the shot sideways along the first row
+| 0xB8E0 (+&8C) by &FF00 x 2^-9, to the left or right by the display bank,
+| 0xB8E0 so the guns take turns.
+| 0xBBA8 Shot velocity += the third row x 512: it flies ahead of the ship.
+| 0xBDE0 The special copies the ship's position, orientation and velocity,
+| 0xBDE0 takes timer +&1A := &96 and no turn, and joins the active list.
+| 0xBE40 Play the special's sound.
+| 0xBEBC Cursor Up and Down: add +/-4 to view_z_rate, then damp it by &F0/256.
+ws 0xBC 4 move_list        # which list the move loop is walking: 0 enemies, 1 rocks, 2 debris, 3 active
+ws 0xC0 4 move_index       # index into that list
+ws 0x95C 284 debris        # list of type &2x objects (fragments), ends &80000000; room for 70 and the end marker
+ws 0x120 4 score           # adds +&3C (points) of each object destroyed in play
+ws 0x178B8 16388 asin_table  # asin(i/4096) as an angle, &1000 = pi/2, i = 0..&1000
+ws 0x13574 832 unused_13574  # nothing reads it: the demo's unused_12650 (its last 56 bytes cleared), then &234 more zeros
+ws 0x138B4 32772 sin_table   # sin(i x pi/8192) as packed floats, i = 0..&2000
+ws 0x1B8BC 65536 recip_table # 1/i as packed floats; entry 0 is &FFFF
+ws 0x2B8C0 32768 sqrt_table  # sqrt(2i) as packed floats, i = 0..&1FFF; it ends 4 bytes before the music player
+label 0xBFE4 move_objects
+| 0xBFE4 Move loop: walk the enemies, rocks, debris and active lists in turn
+| 0xBFE4 (move_list 0-3), one object per pass (move_index). At the end of
+| 0xBFE4 the active list, go on to 13BA0.
+| 0xBFE4 Packed float (table entry): bits 31-24 exponent, bits 16-0 a signed
+| 0xBFE4 mantissa; exponent &FF means zero.
+| 0xC08C Pitch: if the rate (+&80) is non-zero, turn the second and third
+| 0xC08C rows about the first. The angle comes from asin of the first row's x,
+| 0xC08C sin and cos from sin_table (cos as sin of pi/2 - angle).
+| 0xC300 Byte +&1C flips each frame; on alternate frames the rows are taken
+| 0xC300 in the other order (AB38), so rounding errors do not build up on one
+| 0xC300 side.
+| 0xD51C Roll: the same about the second row, rate +&84.
+| 0xE9AC Yaw: the same about the third row, rate +&88.
+| 0xFE3C Normalise each row: length = sqrt(x^2 + y^2 + z^2) from sqrt_table,
+| 0xFE3C then multiply x, y and z by 1/length from recip_table. A row with a
+| 0xFE3C zero component is left as it is.
+| 0x1064C Strength (+&24) gone? Type &2x is debris (E998); type x&F is a shot
+| 0x1064C (10FE4). In a game (game_state 1) add the points (+&3C) to the score.
+| 0x10694 Type &0A-&0F, in a game: stop the tune and play the death sample.
+| 0x10A6C Debris: take it out of the debris list and the object table.
+| 0x12F90 Make the new object debris (type &20), active, at the end of the
+| 0x12F90 debris list and the object table; +&20 is its index in the table.
+| 0xA080 Screen memory size (OS_ReadDynamicArea 2), then OS_Byte &C8: Escape
+| 0xA080 on, BREAK clears memory.
+| 0xA1CC Start the music player and the song.
+| 0xA3CC Next level: write its number (level + 1) as text into level_text,
+| 0xA3CC show message 0 (the level) for &32 frames and go to entry 0.
+| 0xB0A0 Add the object to the end of its list, then play its arrival
+| 0xB0A0 phrase (see B060).
+| 0xC074 End of a list: start the next one at index 0.
+| 0xC10C cos(a) = 0: the first row lies along x; use b = 0 (sin b as zero,
+| 0xC10C cos b as 1.0).
+| 0xC110 1/cos(a) from recip_table, so sin(b) = y / cos(a) (+&94).
+| 0xC178 b = asin(sin b); cos(b) = sin(b + pi/2), with the sign of z (+&9C).
+| 0xC1C4 sin of the turn from sin_table; the rate is the index, signed. So
+| 0xC1C4 rotation = rate x pi/8192 a frame. The products below make the
+| 0xC1C4 rotation about the first row from a, b and the turn.
+| 0xD59C cos(a) = 0: use b = 0.
+| 0xD5A0 1/cos(a) from recip_table, so sin(b) = y / cos(a).
+| 0xD608 b = asin(sin b); cos(b) with the sign of z.
+| 0xD654 sin of the turn (rate +&84) from sin_table; then the products for
+| 0xD654 the rotation about the second row.
+| 0xEA2C cos(a) = 0: use b = 0.
+| 0xEA30 1/cos(a) from recip_table, so sin(b) = y / cos(a).
+| 0xEA98 b = asin(sin b); cos(b) with the sign of z.
+| 0xEAE4 sin of the turn (rate +&88) from sin_table; then the products for
+| 0xEAE4 the rotation about the third row.
+| 0xC0B8 a = asin(x of the first row) from asin_table; cos(a) =
+| 0xC0B8 sin(a + pi/2) from sin_table (r4, r5).
+| 0xD548 a = asin(x of the second row); cos(a) from sin_table.
+| 0xE9D8 a = asin(x of the third row); cos(a) from sin_table.
+ws 0x164 4 target          # object index the special is locked on; 0 = none
+ws 0x168 4 target_x        # the target's projected screen x, from its first vertex
+ws 0x16C 4 target_y        # and y; the lock test (14A90) uses this point
+ws 0x170 1 got_drone       # power-up &E collected: the drone (object 7) flies with the ship
+ws 0x171 1 got_thrust      # power-up &C collected: thrust exponent &A in place of &C
+ws 0x172 1 got_rapid       # power-up &A collected: reload period halved
+ws 0x173 1 got_specials    # power-up &D collected: +4 specials (at most 6) when the message ends
+ws 0x174 1 got_life        # power-up &B collected: +1 life when the message ends
+ws 0x178 4 thrust_time     # set to &384 (900 frames) with got_thrust; the power-up ends when it reaches 0
+ws 0x17C 4 rapid_time      # set to &384 (900 frames) with got_rapid; rapid fire ends when it reaches 0
+| 0xA904 Thrust exponent (+&4C) &C, so thrust = +&48 x 2^-12. No specials
+| 0xA904 and no power-ups.
+| 0x106FC Type 4 gone: its escorts (type 5) go too (strength -1). Each escort's
+| 0x106FC position becomes its offset from the type 4 object.
+| 0x10908 Type 5 gone: its type 4 loses &4000 strength. When that is used up,
+| 0x10908 the type 4 gets strength &F in a game (the negative value in the
+| 0x10908 attract mode). In a game play sounds+&20.
+| 0x10988 Types &3x (ships). The special (&31) gone: no target. The drone
+| 0x10988 (&32) gone: got_drone := 0. Play sounds+&20.
+| 0x109E0 The player ship (&30) gone: flash, destroy the drone (object 7,
+| 0x109E0 strength -2) and stop: velocity := (&8000, &80) on each axis, nearly 0.
+| 0x10A14 Rocks &10, &11/&12 and &17/&18 break up (EA14, F65C, 10318); any other
+| 0x10A14 type just plays sounds+&30.
+| 0x136D4 Collision: each object loses the other's damage (+&38) from its
+| 0x136D4 strength (+&24).
+| 0x136F4 The player ship touched a power-up (type &A-&E): collect it (strength
+| 0x136F4 -&FA: gone without an explosion), restart the tune and play sounds+&10.
+| 0x1375C &A: rapid fire. &B: a life. &C: more thrust. &D: specials. &E: the
+| 0x1375C drone joins the active list with full strength.
+| 0x13860 Anything else hit the ship: play sounds+&C and kick the yaw rate by
+| 0x13860 +/-(&64 + random), to at most &600. With the mouse (ship 0), move the
+| 0x13860 mouse to match the new rates (OS_Word &15 3); flash.
+| 0x16AE8 Lock on: with specials left, no target and the special key held, a
+| 0x16AE8 face whose screen box holds (target_x, target_y) makes its object the
+| 0x16AE8 target, unless it is debris (&2x) or a ship (&3x).
+| 0x17A10 Message over: pay out the specials and life power-ups (sounds+&14).
+| 0x17C30 Power-up lamps. An unaligned LDR at &173 loads bytes &173, &170,
+| 0x17C30 &171, &172 (the ARM rotates the word), so one load gets four flags;
+| 0x17C30 each picks the lit or unlit 12-pixel icon.
+| 0x18044 The target marker: if the target is active, its screen position goes
+| 0x18044 to target_x/y; draw only within +/-&64 of the centre.
+| 0x1424C The special (&31) steers towards the target object.
+ws 0x138 4 debris_count    # debris pieces made since the start of the level; at most &46
+ws 0x65BE4 31640 debris_pool # 70 debris records of &1C4 bytes; +&19 = 0 marks a free one
+| 0x10AE8 Rock &10 breaks into an &11 and an &12. Play sounds+&28 and flash.
+| 0x10B14 Find a free &11. (If there is none, r9 is the &80000000 end marker
+| 0x10B14 and the copy below writes through it.)
+| 0x10B3C The piece copies the rock's position, matrix and velocity, with
+| 0x10B3C random pitch and yaw rates and full strength.
+| 0x10B98 Push it back along the second row: position -= (&F000, 9) x row,
+| 0x10B98 velocity -= (&FF00, &A) x row. Then it joins the rocks list.
+| 0x11124 The &12 piece: the same, pushed the other way.
+| 0x11730 Rock &11 breaks into &13 and &15, rock &12 into &14 and &16; the
+| 0x11730 pieces part along the third row (+&BC).
+| 0x123EC Rocks &17 and &18 break into four pieces whose type is byte +&48
+| 0x123EC of the rock. Each piece gets the rock's rows in a different order
+| 0x123EC and sign (lr = 4..1), so the four fly off in four directions, and
+| 0x123EC joins the enemies list.
+| 0x12510 Velocity += the piece's third row x (&FF00, 9).
+| 0x127D4 Debris: for each face of the dead object (from the list at header
+| 0x127D4 +&14; on ARM2 every other face) take a free record from debris_pool,
+| 0x127D4 up to &46 pieces in all.
+| 0x12838 The four corners of the face; the centre is their average.
+| 0x128E0 The piece is the face alone: copy its corners, end the vertex
+| 0x128E0 arrays, and make a two-triangle face list.
+| 0x12978 The centre, as floats, is the piece's position.
+| 0x111A4 Full strength; push it forward along the second row.
+| 0x117A0 Rock &12: find a free &14.
+| 0x117C4 The piece copies the rock's position, matrix and velocity, with
+| 0x117C4 bigger random pitch and yaw rates (ASR #23).
+| 0x11DAC The second piece: &15 from an &11, &16 from an &12.
+| 0x11E08 Copy position, matrix and velocity; random rates; full strength.
+| 0x12468 Rows: odd pieces swap the first and third rows; pieces 3, 2 and
+| 0x12468 1 negate the third row, both, or the first.
+| 0x128B8 r4-r6 = the centre (the sum of the corners / 4).
+| 0x12948 Face list: two triangles (0,1,2) and (0,2,3) in the colour of the
+| 0x12948 original face, then the end marker.
+| 0x12FF0 Drop: an object with byte +&1F (not 0 or &FF) leaves a free object
+| 0x12FF0 of that type where it died (a power-up), in a game only.
+| 0x13038 The drop copies the position, matrix and velocity, gets random
+| 0x13038 rates and full strength, and joins the enemies list.
+| 0x130B8 Make the dead object inactive and take it out of its list
+| 0x130B8 (active, enemies or rocks); go on with the next object.
+| 0x1311C Alive. Drag: velocity *= &E000 x 2^-16 (0.875), or &FF00 x 2^-16
+| 0x1311C (0.996) for rocks; debris and shots keep their speed, and a very
+| 0x1311C small component (exponent > &19) is left as it is.
+| 0x13238 Position += velocity.
+| 0x133F4 Lifetimes: debris, shots and power-ups lose 1 strength a frame.
+| 0x13428 The special (&31) lives for its timer (+&1A), then strength -2.
+| 0x1344C Type 6 collides only just after it fires (reload > period - 7).
+| 0x13468 Collisions: active objects (the player side) against the enemies;
+| 0x13468 rocks are tested in 1184C. Debris does not collide.
+| 0x1348C r = the sum of the two radii (+&40, floats); align the exponents
+| 0x1348C and add the mantissas.
+| 0x134C0 For x, y and z: d = |position difference|. A hit needs d <= r on
+| 0x134C0 each axis (a box test, not a sphere). The compare looks at the
+| 0x134C0 exponents first (a bigger exponent is a smaller number), then the
+| 0x134C0 mantissas.
+ws 0x1C4 24 rel_pos        # object position - ship position (3 floats)
+ws 0x1DC 8 dist2           # x^2 + y^2 + z^2 of rel_pos, float; 1.0 for ships
+ws 0x1E4 24 target_rel     # target position - special position (3 floats)
+| 0x13B74 Rocks against the active objects: the same damage exchange. A shot
+| 0x13B74 (&3F) that hits plays sounds+&4.
+| 0x13BE0 A rock hit the player ship: kick the yaw and flash, as at 11788.
+| 0x13CA4 Steering. rel_pos = object - ship.
+| 0x13E88 dist2 = x^2 + y^2 + z^2 (1.0 for a ship): squares by MUL, the sums
+| 0x13E88 by aligning exponents.
+| 0x13F68 Debris and shots do not steer.
+| 0x13F84 The magnet: a rock's velocity -= rel_pos x 2^-11, so every rock is
+| 0x13F84 pulled towards the ship.
+| 0x14260 The special: target_rel = target - special.
+| 0x1444C a = target_rel . first row, b = target_rel . second row, as
+| 0x1444C integers: where the target lies across the special's nose.
+| 0x14858 No yaw. Roll rate := -a/8 and pitch rate := b/8, each limited to
+| 0x14858 +/-&200 and at least &FA either way: the special always turns.
+| 0x148D0 Enemies (types 0-9, not 4) steer towards the ship: a and b from
+| 0x148D0 rel_pos and the first two rows, as for the special.
+| 0x14CF4 Types 5 and 6 turn only when off by more than &64 or &3C (12CB4).
+| 0x14CF4 Type 3 stops when near (dist2 exponent >= -&A), else thrust &A000.
+| 0x14D28 Turn towards the ship: yaw += +/-turn (+&34), pitch += +/-turn/2,
+| 0x14D28 each then halved, so the rates ease in.
+| 0x14D64 The special always thrusts. Others fire when near (dist2 exponent
+| 0x14D64 >= -6), else thrust.
+| 0x14DF8 Type 6 lays rocks: when its reload is done and it faces the ship
+| 0x14DF8 (|a| + |b| <= &12C), find an &10 whose six following objects (its
+| 0x14DF8 pieces) are all free too.
+| 0x14F50 Lay it: sounds, copy position, matrix and velocity, full strength,
+| 0x14F50 join the rocks list; push it forward (third row x (&FF00, 8)), no
+| 0x14F50 turn.
+| 0x152C0 Type 3 keeps its distance: thrust forward when far (dist2 exponent
+| 0x152C0 < -9), backward when near.
+| 0x152E0 Others: no shot when far (exponent < -&D), or when facing away
+| 0x152E0 (the sign of the third row's y against the thrust).
+| 0x1530C Fire when aimed (|a| + |b| <= &1F4) and reloaded: a free type &F
+| 0x1530C is the shot. Its sound uses channel 0 on levels 13, 15 and 17.
+| 0x153A8 The shot copies position, matrix and velocity; strength &19 from
+| 0x153A8 types 3 and 5; it joins the enemies list.
+| 0x15420 Shot velocity += third row / 512 (exponent + 9).
+| 0x15614 Thrust flag +&1B: 0 = coasting, 1 = thrusting.
+| 0xC054 The active list (move_list 3); after its end the moves are done.
+| 0x10980 Then make debris (10700).
+| 0x124E8 Piece 1: negate the first row.
+| 0x137D8 &D: specials, paid when the message ends.
+| 0x13800 &E: the drone (object 7) joins if it is not active already.
+| 0x1383C Add it to the end of the active list.
+| 0x138BC Mouse position = (yaw, pitch) x 4, as 16-bit values in the
+| 0x138BC OS_Word block.
+| 0x13924 Rocks against the player side: r = radius sum, then the box test.
+| 0x13C5C OS_Word &15 3: set the mouse position.
+| 0x13F08 Sum the three squares, aligning exponents.
+| 0x14D8C Types 5, 6 and a near type 3: zero both rates, then yaw +=
+| 0x14D8C +/-turn (halved) only when off by &64 or more, and pitch only when
+| 0x14D8C off by &3C or more.
+| 0x14DEC Pitch += +/-turn, halved.
+| 0x14E74 The six objects after the &10 must be free (its future pieces).
+| 0x14ECC Not free: try the next &10.
+| 0x14FCC Full strength and active.
+| 0x15000 Velocity += third row x (&FF00, 8), nearly 1/128.
+| 0x15374 Channel 2, or 0 on levels 13, 15 and 17.
+ws 0x4074 1600 stars       # 100 background sprites: x, y, z (ints) and a sprite number; ends &80000000
+ws 0x46B4 1600 star_view   # the stars in camera space, same layout
+ws 0x4CF4 600 dust         # 50 dust points (x, y, z ints) round the ship
+ws 0x4F4C 600 dust_view    # the dust in camera space
+ws 0x1104 40 sprite_offsets # offsets of the star sprites in sprite_data, by sprite number
+ws 0x60C8 1700 sprite_data # star sprites: per row a start byte and a length (0 ends), then pixels
+| 0x158C0 Draw. Far objects (dist2 exponent <= -&F, very far) are not drawn;
+| 0x158C0 a far power-up is removed. The player ship is drawn only in a game.
+| 0x15900 Keep the object pointer in the literal at 13940 (self-modifying:
+| 0x15900 r12 and every other register are needed below).
+| 0x15910 Model to world: the matrix rows as integers x 2^15, then each model
+| 0x15910 vertex (+&D4) times the matrix into the array at header +8. Type 4
+| 0x15910 is not turned.
+| 0x159DC World to ship-relative: add rel_pos (as integers) into the array at
+| 0x159DC header +&C.
+| 0x15A14 Rotate by the camera matrix, in place.
+| 0x15A70 Add the view offsets view_y and view_z.
+| 0x15AA4 Project to the screen array (header +&10): x' = &A0 x / z,
+| 0x15AA4 y' = &80 y / z, with 1/z from recip_table (z/4 when |z| >= &4000).
+| 0x15B30 Faces (list at header +&14, 12 bytes each: four vertex bytes; a
+| 0x15B30 word with the face number in its top byte and the colour in its low
+| 0x15B30 byte; a light factor). The shoelace sum of the four projected
+| 0x15B30 corners is twice the signed area; a face with area < 0 faces away
+| 0x15B30 and is skipped. A corner with z < &A is always drawn.
+| 0x15C28 Add the face to face_store: the depth (sum of the four z) and
+| 0x15C28 (face number << 16) + the object's index (+&20).
+| 0x15C5C Next object.
+| 0x15C6C Stars, unless the screen flashes (flash >= 4): rotate each by the
+| 0x15C6C camera into star_view (no translation: they are at infinity).
+| 0x15CE4 Project each star with z >= &4800 and plot its sprite, clipped to
+| 0x15CE4 the screen (x +/-&9F, y +/-&80). screen + &A000 is the centre row.
+| 0x15D90 A sprite row: start column, length, then the pixel bytes.
+| 0x15E3C Dust: move each point by -(ship velocity), then rotate into
+| 0x15E3C dust_view.
+| 0x15F04 A point behind (z < -&1000) goes back ahead of the ship: + the
+| 0x15F04 camera's third row / 4, with a random x.
+| 0x15F60 Plot points with z >= &14 as one pixel: colour &D0, &D2 when
+| 0x15F60 nearer (z <= &C00), &FC when near (z <= &800).
+| 0x16004 Sort face_store by depth, farthest first (painter's algorithm): a
+| 0x16004 Shell sort with gaps 7, 5, 3 and 1, each pass an insertion sort.
+| 0x16154 Attract mode (game_state 0): clear a stepped area of the screen and
+| 0x16154 draw the title pictures.
+| 0x162A4 Three pictures (rect_copy_masked, rect_copy, rect_copy_masked).
+| 0x162E4 Three run-length pictures from ws+&6330.
+| 0x16328 A badge, row by row: colour 3 at the edges, 2 and 1 inside; each
+| 0x16328 row starts further right.
+| 0x16824 Draw the sorted faces.
+| 0x163D4 Badge rows 4-6.
+| 0x16458 Badge rows 7-9.
+| 0x164E4 Badge rows 10-12.
+| 0x16558 Badge rows 13-15.
+| 0x165E4 Badge rows 16-18.
+| 0x16660 Badge rows 19-21.
+| 0x166D0 Badge rows 22-24.
+| 0x16748 Badge rows 25-27.
+| 0x167BC Badge rows 28-30.
+| 0x14F50 Play the laying sound on channels 2 and 1, then sounds+&20.
+| 0x15980 Each vertex: three dot products, scaled back by 2^15.
+| 0x15B18 x' and y'.
+| 0x15BB0 Third and fourth corners; then close back to the first.
+| 0x15C14 A corner too near the eye (z < &A) forces the face on.
+| 0x15D64 The screen address: centre row - y x &140 + &9F + x.
+| 0x15E08 Copy the row's pixels; then the next row up.
+| 0x15E28 A row off the screen: skip its pixels.
+| 0x15EA4 y and z rows of the camera.
+| 0x15EEC Plot the dust.
+| 0x15FD4 The screen address of the point.
+| 0x16064 Gap 5.
+| 0x160B0 Gap 3.
+| 0x160FC Gap 1.
+| 0x16148 In the attract mode (game_state 0) draw the title over the scene.
+| 0x14F30 Six free in a row: lay the rock.
+| 0x16204 The stepped clear, continued.
+ws 0x7C 40 clip_poly    # the face clipped to z >= &32: up to five (x, y) screen points, ends &80000000
+ws 0x15C 4 face_colour   # the face's two-pixel colour, repeated in both halfwords
+ws 0x112C 1344 shades     # 28 colours: each 24 halfwords (two pixels), darkest to lightest
+ws 0x166C 2752 unused_166C   # nothing reads it; the same bytes as the demo's unused_1230
+| 0x16824 Draw the sorted faces, nearest last. An empty list ends the frame
+| 0x16824 (156AC).
+| 0x1683C Unpack: face number and object; find the face (12 bytes) and the
+| 0x1683C object's world vertices.
+| 0x16884 Colour &17 (times 3 is &45) is the exhaust: random bright shades
+| 0x16884 with thrust on, else shade 0.
+| 0x168AC Flat shading: the x of the face normal (cross product of two world
+| 0x168AC edges) times the light factor gives a shade from -11 to +11.
+| 0x16924 Fetch the shade's two-pixel colour into face_colour.
+| 0x16934 Clip to the near plane z = &32 (Sutherland-Hodgman, one edge at a
+| 0x16934 time): keep the corners in front; where an edge crosses, add the
+| 0x16934 crossing point, projected at z = &32.
+| 0x169A4 Does the edge cross z = &32 (the two signs differ)?
+| 0x169C8 The crossing: t = (&32 - z1) / (z2 - z1) with recip_table, then
+| 0x169C8 x and y along the edge.
+| 0x16A18 Project the crossing at z = &32.
+| 0x16A6C Keep the second corner if it is in front.
+| 0x16A8C Fewer than three points: nothing to draw. Back-face test again on
+| 0x16A8C the clipped points (a trapezium area sum); facing away, skip.
+| 0x16BF4 Fill the face. Move the origin to the top left (+&A0, +&80) and
+| 0x16BF4 find the corner with the least y.
+| 0x16C44 Off the screen (all below, left or right): skip.
+| 0x16C94 Rotate the corners so that the top one is first.
+| 0x16D34 Keep the corners in scratch; the edge table starts at dsym_stack.
+| 0x16D44 The lowest y (clipped to &FF) ends the fill. A flat face (top =
+| 0x16D44 bottom) is one span.
+| 0x16D84 Edge 1 (corner 0 to 1). Clip it to rows 0 to &FF: move an end
+| 0x16D84 that is off the screen along the edge (x += dx (row - y) / dy).
+| 0x16E9C Walk the edge with Bresenham and write its x into the table, one
+| 0x16E9C row at a time; r7 is the row step (+1 or -1).
+| 0x16EE4 Steep edge: one x per row.
+| 0x16F18 Shallow edge: several x steps per row; keep the outer x.
+| 0x16F80 Edge 2 (corner 1 to 2), the same.
+| 0x170B4 When the edge turns back up, change to the other side's column.
+| 0x17190 Edge 3 (corner 2 to 3).
+| 0x173A0 Edge 4 (corner 3 back to 0).
+| 0x175B8 Fill the spans from the top row to the bottom row.
+| 0x175E8 The colour's two pixels alternate on odd rows (a dither).
+| 0x1760C Each row: the two sides (either order); skip a row off the screen;
+| 0x1760C clip to 0 to &13F.
+| 0x17644 An unaligned start: merge the first word with a mask.
+| 0x1767C Words, 16 bytes at a time, then 12, 8 and 4.
+| 0x176B0 The last partial word, merged with a mask.
+| 0x176D4 A short span (3 pixels or fewer): bytes.
+| 0x176F0 Next row up the screen; turn the dither.
+| 0x1770C A clipped face with five corners: fill (4, 0, 3) as a second
+| 0x1770C polygon, with its last corner doubled.
+| 0x17748 All faces drawn. In a game (game_state 1) draw the HUD.
+ws 0x5BFC 12 score_text     # the score in decimal, made by OS_BinaryToDecimal over eight spaces
+ws 0x7DD8 2880 digit_sprites # ten 12x12 digit sprites (data and mask, &120 bytes each), for the score
+ws 0xFA70 1268 hud_top_left  # HUD picture (rect_copy format) at the screen's top left
+ws 0xE930 4416 hud_top       # HUD picture at x &54 of row 0
+ws 0xFF64 236 hud_left       # HUD picture at row &1A, x &28 (fifth row group)
+ws 0x10274 264 hud_bottom     # HUD picture at row &29, x &34
+ws 0x10050 548 hud_top_right  # HUD picture at x &134 of row 0
+ws 0x1037C 1736 hud_gauge_l   # masked HUD picture at row &1D, x &20
+ws 0x10A44 1520 hud_gauge_r  # masked HUD picture at row &1D, x &80
+| 0x17754 The sight at the centre of the screen: a cross of colour &42.
+| 0x1779C Corner brackets round it, colour &23.
+| 0x1788C The frame round the view, colour &40.
+| 0x178F8 The HUD pictures round the edge.
+| 0x17980 The score: OS_BinaryToDecimal into score_text, then the digits
+| 0x17980 right to left as 12x12 sprites (mask unused), ending at x &98 + 6 per digit.
+ws 0x5C08 16 level_line     # "LEVEL" line, 32 bytes; the number goes at +&10 (level_text)
+ws 0x5C18 16 level_text     # the level number (1-based) in decimal, up to 3 digits, &FF-filled
+ws 0x5C28 128 title_texts   # 32-byte &FF-terminated lines: HIGHSCORES, MAGNETOID APPROACHING, SHIP DESTROYED, GAME OVER
+ws 0x5CA8 384 credits_text  # credits and the high-score table, 32-byte lines
+ws 0x5E28 32 arm2_text      # "switching to ARM2 mode ..." (0-terminated)
+ws 0x5E48 32 arm3_text      # "switching to ARM3 mode ..." (0-terminated)
+ws 0x5E68 192 control_texts # control names: ACORN, RTFM, SERIAL PORT, SET A, SET B, blank
+ws 0x5F28 128 warning_texts # unused: ENEMY SPACE STATION AHEAD, MOID GUN AHEAD, WATCH OUT !, SNIPER APPROACHING
+ws 0x5FA8 288 menu_texts    # variations menu lines, then HEY! DID YOU CHEAT?, CONGRATS COMMANDER !, ship names
+ws 0x12004 2792 hiscore_picture # picture over the high-score table during name entry (masked, 116 x 12)
+ws 0x11A5C 1448 level_picture # "LEVEL" picture shown with a level's message (masked, 60 x 12)
+ws 0x11034 2600 game_over_picture # picture for message 4 (game over)
+| 0x17AA8 Message 0 (a new level): the LEVEL picture, then the number's
+| 0x17AA8 digits as masked 12x12 sprites (one place left for 2 digits).
+| 0x17B18 Message 4: the game-over picture.
+| 0x17CBC Clear the area round the lamps.
+| 0x17D5C The level number in the HUD, then the radar (rocks first).
+| 0x16B30 Lock-on test: target_x within the face's x range...
+| 0x16B7C ...and target_y within its y range.
+| 0x16BC8 The face's object (the next face_store entry, as the list pointer
+| 0x16BC8 has moved down) becomes the target unless debris or a ship.
+| 0x16D04 One corner further on.
+| 0x16DD0 The second end is above the screen instead: move it to row 0.
+| 0x16E10 Clip the bottom end to row &FF in the same way.
+| 0x16E5C The first end below the screen instead.
+| 0x16FD4 Edge 2: the second end above the screen.
+| 0x17014 Edge 2: clip the bottom.
+| 0x170A0 Edge 2: the Bresenham walk.
+| 0x170F4 Edge 2: steep and shallow cases, as for edge 1.
+| 0x171E4 Edge 3: clip the top.
+| 0x17224 Edge 3: clip the bottom.
+| 0x172B0 Edge 3: the Bresenham walk.
+| 0x17304 Edge 3: steep and shallow cases.
+| 0x17338 Edge 3: shallow edge going the other way; keep the outer x.
+| 0x173FC Edge 4: the second end above the screen.
+| 0x1743C Edge 4: clip the bottom.
+| 0x174C8 Edge 4: the Bresenham walk.
+| 0x1751C Edge 4: steep and shallow cases.
+| 0x17550 Edge 4: shallow edge going the other way; keep the outer x.
+| 0x1781C The bracket's diagonal rows.
+| 0x17968 The right gauge picture.
+| 0x17A00 Count the message time down.
+| 0x17A90 Clear got_life and add a life (at most 5).
+ws 0x8918 1296 lamp_sprites  # 12-pixel HUD icons (&90 bytes each): specials, lamps lit and unlit
+ws 0x8E28 288 life_sprite_a  # the life icon for ship type 0
+ws 0x8F48 144 life_sprite_b  # the life icon for ship type 1
+ws 0x8FD8 4608 icon_sprites  # 12x12 masked icons (&120 bytes each) for the radar list, by the object's +&1A
+| 0x17B38 The shield bar: blank (96 - strength) pixels from its right end,
+| 0x17B38 four at a time, on four rows.
+| 0x17B7C Lives: one icon per life (the icon depends on the ship type),
+| 0x17B7C each followed by a blank gap; clear the rest of the row.
+| 0x17BFC Specials: one icon each on the row below; clear the rest.
+| 0x17D7C The object list beside the radar: for each rock, then each enemy,
+| 0x17D7C an icon (from +&1A) in a bracket of colour &42; five to a row,
+| 0x17D7C right to left.
+| 0x17E20 Five done: the next row.
+| 0x17E3C Its radar blip: the camera-space position / (128, 256, 256).
+| 0x17E58 Only inside the radar's box and its slanted floor.
+| 0x17E8C The blip: a two-pixel dot (&DF) at (x, z) on the floor, and a stalk
+| 0x17E8C (&B2) from the floor up or down to height y.
+| 0x17ED8 The same for the enemies (an entry with +&1A = &FF is skipped).
+| 0x1800C Enemy blips are &17, power-ups (type >= &A) &EB; their stalks &D0.
+ws 0xA7C 4 active_end       # the word after the active list's first entry; &80000000 ends the list at play start
+ws 0x23C 32 title_model      # transform block: the title screen's spinning model
+ws 0x1FC 32 ship_model_a     # transform block for the menu's ship picture (ship type 0)
+ws 0x21C 32 ship_model_b     # transform block for ship type 1
+ws 0x1350C 34 hex_digits     # "0" to "F", each &FF-terminated (2 bytes), for the menu's numbers
+ws 0x13304 520 mouse_picture # menu picture for control 0 (the mouse)
+ws 0x12AEC 520 acorn_picture # menu picture for control 1 (Acorn joystick)
+ws 0x12CF4 520 rtfm_picture  # menu picture for control 2 (RTFM joystick)
+ws 0x12EFC 1032 keys_picture # menu picture for controls 3 and 4 (keyboard sets A and B)
+| 0x18088 Only within +/-&64 of the centre.
+| 0x180B8 The marker: a cross with a gap. Colour &17 while locked on,
+| 0x180B8 else &57 with the special key held, &A3 without.
+| 0x1812C Title screen (game_state 0). Fire, or the joystick's fire, starts
+| 0x1812C a fade of the music (volume_target 0).
+| 0x18190 Faded out: pause the music, wait, set it up for play (sample
+| 0x18190 rate &30, 4 voices) and fade back up to &28.
+| 0x18340 Title frame: clear the face list and spin the title model.
+| 0x183D4 Change title_page every &96 frames between 0 and 1.
+| 0x18400 Page 0: the credits.
+| 0x1847C Page 1: the high scores.
+| 0x184E4 Page 2: the variations menu; the chosen row is drawn shadowed.
+| 0x18560 The turn speed as a hex digit.
+| 0x18598 The inertia as a hex digit.
+| 0x192FC Spin a model (sp = a transform block: +0 the model's offset, +&10
+| 0x192FC and +&18 two angles, +&14 and +&1C their rates). Advance each angle
+| 0x192FC (wrapping at &3000 to -&1000) and look up its sine and cosine.
+| 0x1941C Turn each model vertex about y (first angle), then about x
+| 0x1941C (second), into the world array (header +8); scale 2^-8 per step.
+| 0x19474 Push it &2000 away (z) into the camera array, and project it to
+| 0x19474 the screen array with a fixed scale (+&C, 2^-10) and the block's
+| 0x19474 screen offset (+4, +8): no perspective divide.
+| 0x194C8 Faces: the back-face test and face_store entries, as in the game
+| 0x194C8 renderer (13A64).
+| 0x195A8 A corner near the eye forces the face on; a face facing away is
+| 0x195A8 skipped.
+| 0x195E8 End the list and return.
+ws 0x30 4 poly_bottom        # the filled polygon's lowest row (after the corners in scratch and the 16 bytes beyond)
+ws 0x676C 1200 title_rle     # three run-length title pictures, &132 bytes apart (rle_plot)
+ws 0xA418 8104 title_logo    # masked title picture (rect_copy_masked)
+ws 0xC3C0 3688 title_band    # title picture (rect_copy)
+ws 0xD228 5896 title_ship    # masked title picture (rect_copy_masked)
+| 0x185BC Menu keys repeat every 5 frames; any key restarts the title
+| 0x185BC countdown (&64).
+| 0x1861C The row wraps round (0 to 3).
+| 0x18678 Row 1, the control method (0 to 4, wrapping): 0 mouse (buttons:
+| 0x18678 Adjust fires, Select thrusts, Menu is the special; inertia &100);
+| 0x18678 1 to 3 Acorn joystick, RTFM joystick and keyboard set A (Return,
+| 0x18678 Space, Shift; turn_keys_3; inertia &F8); 4 keyboard set B
+| 0x18678 (turn_keys_4).
+| 0x1873C Row 2, the turn speed (8 to &40 in eights). It also sets the
+| 0x1873C mouse step (OS_Word &15,2) to speed / 8.
+| 0x18790 Row 3, the inertia (&C0 to &100 in eights; right lowers it).
+| 0x187C4 Row 0, the ship: start the swap animation.
+| 0x187E0 The ship picture: its scale (block +&C) shrinks by 13 a frame
+| 0x187E0 (ship_anim < 0) or grows by 12 (> 0) and stops short of &A0; under
+| 0x187E0 &A, change ship.
+| 0x1883C Change ship: swap objects[0] and [1] and copy the motion, position,
+| 0x1883C matrix and turn rates across; the new ship is the only active one.
+| 0x188F0 The control method's name and picture.
+| 0x18A24 High-score name entry. Keys from OS_Byte &91; Return
+| 0x18A24 ends it, Delete rubs out, A to Z and space add (at most 9), with a
+| 0x18A24 "<" cursor.
+| 0x18AD8 Then fade in the music and return to the title.
+| 0x18B90 Escape.
+| 0x18BBC Escape in a game: no lives and no shield, so the ship dies.
+| 0x18C20 One character: 7 rows of two words of data and two of mask.
+| 0x18CAC Rows 5 to 7.
+| 0x18D0C Next character position.
+| 0x18D90 Rows 4 to 7.
+| 0x18DF0 Next character position.
+| 0x18E50 Rows 9 to 12.
+| 0x18EB0 Rows 5 to 12.
+| 0x17094 Edge 2: the outer x of a shallow edge going the other way.
+| 0x17174 Edge 2: the end of the walk.
+| 0x172A4 Edge 3: a vertical edge, one x for every row.
+| 0x174BC Edge 4: a vertical edge, one x for every row.
+| 0x17CAC The last lamp: its icon depends on the ship type too.
+| 0x17DFC The bracket's lower corners.
+| 0x17F58 The bracket's sides and lower corners, as for the rocks.
+| 0x17F9C The enemy's radar blip, as for a rock.
+| 0x186F8 Turn keys for keyboard set A; inertia &F8.
+| 0x18708 Control 4, keyboard set B.
+| 0x188B8 Copy the rest of the matrix and the turn rates; full shield.
+| 0x188E4 Put the model back at x &B.
+| 0x18970 Keyboard set A.
+| 0x18978 Keyboard set B.
+| 0x18AA4 A letter (lower case made upper case) or a space.
+| 0x18AC0 Add it (at most 9), and the cursor after it.
+| 0x18CA0 Row 4 of the character.
+| 0x18F98 Each row: screen := (screen BIC mask) ORR data, three words.
+| 0x1902C Rows 6 to 12.
+| 0x19100 Return.
+| 0x19184 Then 16 bytes at a time for the remaining width.
+| 0x191EC Then 12 bytes at a time.
+| 0x19254 Then 8 bytes at a time.
+| 0x192BC Then 4 bytes at a time.
+| 0x1937C Cosine of the first angle (the sine 90 degrees on).
+| 0x1939C Sine and cosine of the second angle.
+| 0x19548 The third corner.
+| 0x19560 The fourth corner, and back to the first: the shoelace sum.
+| 0x19A10 Write &82 and &E5 and wait; if the registers do not read back as
+| 0x19A10 expected, there is no interface (&80).
+| 0x19A4C Any opposing directions both set (left and right, up and down)
+| 0x19A4C means no joystick (&FF).
+| 0x19A9C Ten tries: the inputs must hold still for &1000 reads within &1E
+| 0x19A9C attempts; a steady reading means a joystick (0), else &FF.
+| 0x19B10 Store the result in the literal, leave SVC mode and return.
+| 0x19018 Row 6.
+| 0x190AC Rows 10 to 12.
+
+# ----- DSymphonyPlayer module: entries and SWI dispatch -----
+label 0x4D77C DSym_UpCallVector
+label 0x4DA28 dsym_int_off
+label 0x4DA34 dsym_int_restore
+label 0x4DA48 DSym_Vol
+label 0x51DEC DSym_RestartSong
+label 0x51A4C DSym_Stereo
+label 0x51B80 DSym_CutNote
+label 0x51BE0 DSym_PlayInstrPacked
+label 0x51C24 DSym_PlayInstr
+label 0x51CB4 DSym_ResetParams
+label 0x51C74 DSym_FlushOutput
+label 0x5202C DSym_FreezeOutput
+label 0x51F20 DSym_MaskVoice
+label 0x51F5C DSym_SongPos
+label 0x51FA4 DSym_TuneControl
+label 0x51FF8 DSym_Pause
+label 0x51FC4 DSym_Voices
+label 0x51BBC DSym_Wait
+label 0x52010 DSym_IntState
+label 0x51E54 DSym_NoteInfo
+label 0x51E2C DSym_VuBar
+label 0x51E6C DSym_Loop
+label 0x51F18 DSym_BufferAddress
+label 0x51ECC DSym_VuGravity
+label 0x51EEC DSym_SampleRate
+label 0x55110 DSym_Configure
+label 0x51EB4 DSym_Params
+label 0x51CA0 DSym_TuneInfo
+label 0x5253C DSym_PlaySingle
+label 0x51A78 DSym_DefaultStereo
+label 0x4DACC dsym_voice_silent_a
+label 0x4DBDC dsym_voice_silent_b
+label 0x4DB04 dsym_voice_wrap
+label 0x550F4 dsym_flush_vsync
+label 0x55258 dsym_set_rate
+label 0x56AAC dsym_lock
+label 0x56ACC dsym_unlock
+| 0x4D758 Service call handler. Only Service_Reset (&27) matters: the first
+| 0x4D758 time it arrives, set a flag and shut the sound system down as
+| 0x4D758 DSym_Final does, so that a reset does not leave the player hooked in.
+| 0x4D77C DSym_UpCallVector: return the current value in r0. r0 = -1 reads
+| 0x4D77C only; r0 = -2 sets the default (a MOVS pc,lr stub at &4A208); any
+| 0x4D77C other value is the new address to call.
+| 0x4D7B0 Module initialisation. Find the parts of the tune, which follows
+| 0x4D7B0 the module at &5353C: the sequence table (tracks × positions
+| 0x4D7B0 halfwords, word aligned) and the patterns after it (&4FC20), then
+| 0x4D7B0 the samples after 256 bytes a pattern (&4A480). The first time
+| 0x4D7B0 only (the MOVS at &4A25C is patched to MOVS r0,#1), convert the
+| 0x4D7B0 samples to VIDC log form with dsym_convert_samples.
+| 0x4D824 Reset the up-call vector to the stub, then configure the sound system.
+| 0x4D83C Module finalisation: DSym_Configure with r0 = -1 puts the old sound
+| 0x4D83C configuration back.
+| 0x4D84C SWI handler. Clear V, go to SVC mode with interrupts on, and jump
+| 0x4D84C through the table on r11 (the SWI number within the chunk).
+| 0x4D864 Entry 0, DSym_Load, does nothing in this cut-down copy: the game
+| 0x4D864 loads the tune itself.
+| 0x4D8D8 Unknown SWI: return the error block with V set.
+| 0x4D900 The SWI decoding table: the prefix "DSym" and the 29 names.
+| 0x4DA28 Interrupts off; r11 keeps the return address.
+| 0x4DA34 Interrupts back on, unless bit 27 (the I flag) of the saved r11 says
+| 0x4DA34 they were off when the SWI was called.
+| 0x4DA48 DSym_Vol: r0 = master volume 0..&40, or -1 to read it. Look the
+| 0x4DA48 volume up in the log table at &521D8, then recompute each of the
+| 0x4DA48 eight voices' current amplitude (via the table at &4F960) from it.
+| 0x4DACC Mixer step for a voice with no note: bit 0 of the voice's flag byte
+| 0x4DACC at &4E4A0 says whether the buffer must be cleared once more; if so,
+| 0x4DACC fill it with zero samples through the four patched STRBs.
+| 0x4DB04 After a voice's 208 samples (&D × 16 steps): if the position passed
+| 0x4DB04 the sample end, wrap it into the loop (start r3, end r4) by binary
+| 0x4DB04 long division, or mark the voice finished (r5 = -1) if it has no loop.
+| 0x4DB74 Store the new position and state back into the voice record.
+| 0x4DB90 Before mixing: count down the "clear once more" bits of all voices.
+| 0x4DBB8 If any voice still needed a clear, fill the whole output buffer with
+| 0x4DBB8 zero words, four at a time.
+| 0x4DBDC As &4A528, for the second set of voices.
+
+# ----- DSymphonyPlayer: the four unrolled mixing loops -----
+| 0x4DC2C Mixing loop A: a looped sample at full volume. One step per output
+| 0x4DC2C byte: r1 counts down (20.12 fixed point) from the end of the sample,
+| 0x4DC2C r5 is the sample end, r2 the pitch step. LDRB reads the 8-bit log
+| 0x4DC2C sample, the patched STRB r0,[r12],#voices writes it into this
+| 0x4DC2C voice's lane of the interleaved buffer, and when r1 goes below zero
+| 0x4DC2C the loop length (r9) is added back: looping costs one ADDCC per step.
+| 0x4DC2C 208 steps; the caller enters part way through to do fewer.
+| 0x4E92C Loop A's exit: turn the count-down back into a position from the
+| 0x4E92C start and store it.
+| 0x4E938 Mixing loop B: a sample at full volume with no per-step wrap test.
+| 0x4E938 r1 counts up; the code after the loop works out how many steps are
+| 0x4E938 left before the sample end and enters the loop at that point.
+| 0x4F2F8 After loop B: if the step count was cut short by the sample end
+| 0x4F2F8 (r9 > 0), wind r1 back by the loop length and work out how many
+| 0x4F2F8 steps fit before the end again: r11 = steps × &C bytes, found by
+| 0x4F2F8 binary long division of the distance left by the pitch step.
+| 0x4F378 Compare with the space left in the buffer (r0 steps); jump back into
+| 0x4F378 the loop r11 bytes before its end, or, if the buffer ends first, for
+| 0x4F378 exactly r0 steps and with r9 = -1 to say "stop".
+| 0x4F390 The voice reached the sample end: if the sample loops (end > loop
+| 0x4F390 start), fold the position into the loop by long division, else stop
+| 0x4F390 the voice (&4E45C).
+| 0x4F3F0 Also fold the pitch step into the loop length, so that a short loop
+| 0x4F3F0 at a high pitch still advances correctly.
+| 0x4F47C Mixing loop C: a looped sample at reduced volume. As loop A, but
+| 0x4F47C subtract r6 from each log sample (VIDC samples are logarithmic, so a
+| 0x4F47C subtraction is a gain) and clamp at zero (silence).
+| 0x507F4 Loop C's exit, as loop A's.
+| 0x50800 The first instruction of loop D's step (the LDRB), kept before the
+| 0x50800 entry so that a computed entry at a step boundary still loads r0.
+| 0x50804 Mixing loop D: a sample at reduced volume with no per-step wrap
+| 0x50804 test: loop B's addressing with loop C's gain.
+| 0x51840 After loop D: as after loop B, with &14 bytes a step.
+| 0x51988 If the loop holds at least &23 steps at this pitch, go round again
+| 0x51988 with loop D. A shorter loop would end the unrolled run too often, so
+| 0x51988 use loop C instead, which wraps at every step: turn the position
+| 0x51988 into a count-down and enter C for the rest of the buffer.
+| 0x519C0 Voice done for this buffer: set its "clear twice" bits (3), store
+| 0x519C0 the position, step the voice and go round for the next voice.
+| 0x519E0 All voices mixed: leave with interrupts and SVC mode as on entry,
+| 0x519E0 clear the "mixing" flag and return.
+| 0x51A00 The sample ended with no loop: fill the rest of this voice's lane
+| 0x51A00 with zeros, mark the voice stopped (position -1) and go on.
+| 0x51A44 Eight bytes, one per voice: bit 0 and bit 1 say the voice's lane
+| 0x51A44 still needs clearing in the next one or two buffers.
+| 0x4DAC8 Return, restoring the caller's flags.
+| 0x4F440 As after loop D: a loop shorter than &23 steps goes to loop A, which
+| 0x4F440 wraps at every step.
+| 0x518C0 The patched instruction scales the steps left in the buffer (r0) to
+| 0x518C0 the size of one step of loop D.
+| 0x4F470 The patched instruction jumps back into loop A from its end (r3)
+| 0x4F470 for the r0 steps left in the buffer.
+| 0x4F474 The first two instructions of loop C's first step: the seed label
+| 0x4F474 DSym_MixLoop_C falls on its third instruction.
+
+# ----- DSymphonyPlayer: SWI handlers -----
+label 0x51A98 dsym_stereo_defaults
+label 0x51D20 dsym_clear_song_state
+| 0x51A4C DSym_Stereo: r0 = voice (0..7), r1 = position -127..127, or -128
+| 0x51A4C to read. Returns the old position in r1; a new one is kept in the
+| 0x51A4C table at &4FCC8 and passed to Sound_Stereo (voices count from 1).
+| 0x51A78 DSym_DefaultStereo: r0 = voice, r1 = default stereo class (1..7),
+| 0x51A78 or 0 to read. Returns the old class in r1.
+| 0x51A98 Give every voice its default stereo position: the class byte at
+| 0x51A98 &4E530 indexes the eight positions at &4E534 (hard left -127 to hard
+| 0x51A98 right 127).
+| 0x51AD4 Default stereo class per voice, then the positions per class.
+| 0x51AF8 Sound_Configure's block: the fill code (&4EBD4) and a dummy return
+| 0x51AF8 for the channel handler, set up by DSym_Configure.
+| 0x51B0C The sound system's configuration as found, kept to restore at the
+| 0x51B0C end; the old stereo positions follow.
+| 0x51B74 The number of tracks in the song (a sequence row holds a pattern
+| 0x51B74 for each), then the number of voices the sound system mixes.
+| 0x51B80 DSym_CutNote: r0 = voice. Returns r1 = 1 if a note was playing,
+| 0x51B80 else 0. r1 = -1 only reads; any other value stops the voice
+| 0x51B80 (position -1).
+| 0x51BBC DSym_Wait: r0 = voice. Return with C set while a note given to
+| 0x51BBC DSym_PlayInstr is still waiting to start (flag bit 1).
+| 0x51BE0 DSym_PlayInstrPacked: r0 = voice, r1 = a packed note word (sample,
+| 0x51BE0 pitch, volume and effect fields), r5 = parameter. If r6 is not zero,
+| 0x51BE0 first wait until the voice's previous note has started. Queue the
+| 0x51BE0 note with flag bit 1; the next buffer fill starts it.
+| 0x51C24 DSym_PlayInstr: as DSym_PlayInstrPacked, with the fields given in
+| 0x51C24 r1 to r4 and packed here (r1 | r2<<6 | r3<<14 | r4<<20).
+| 0x51C74 DSym_FlushOutput: stop all eight voices at once.
+| 0x51CA0 DSym_TuneInfo: return two words of the song's information.
+| 0x51CB4 DSym_ResetParams: clear the song state, stop every voice (the
+| 0x51CB4 count is patched to the voice count), clear the eight effect
+| 0x51CB4 parameters and set the tick count to 5.
+| 0x51D20 Clear the per-voice effect state (&9C words below r12) and the
+| 0x51D20 pattern state, stop all voices, set the speed to 6 ticks a row
+| 0x51D20 and the stereo defaults, and set the tempo to &3E8 (1000). A tick
+| 0x51D20 lasts 20 / tempo seconds, so 1000 gives 50 ticks a second.
+| 0x51DEC DSym_RestartSong: reset the parameters, put the song position,
+| 0x51DEC the pattern row and the counters back to zero and set "playing".
+| 0x51E2C DSym_VuBar: r0 = voice. Return its VU level in r1, or 0 if the voice
+| 0x51E2C is stopped.
+| 0x51E54 DSym_NoteInfo: return the addresses of the player's note tables.
+| 0x51E6C DSym_Loop: r0 = 0 to play the song once, other values to loop it, or
+| 0x51E6C -1 to read. Returns the loop state in r0 and a song counter in r1.
+| 0x51EB4 DSym_Params: return the song's speed, tempo and length in r0-r2.
+| 0x51ECC DSym_VuGravity: r0 = how fast the VU levels fall, or -1 to read.
+| 0x51EEC DSym_SampleRate: r0 = sample period in microseconds (at most &63),
+| 0x51EEC or -1 to read. It takes effect at the next DSym_Configure.
+| 0x51F18 DSym_BufferAddress: return the address of the sample buffer.
+| 0x51F20 DSym_MaskVoice: r0 = voice, r1 = 0 to mute, other to unmute, -1 to
+| 0x51F20 read. Bit 0 of the voice record's word +8 is the mute bit.
+| 0x51F5C DSym_SongPos: r0 = song position, r1 = pattern row (-1 keeps
+| 0x51F5C either). Returns the old ones in r0 and r1.
+| 0x51FA4 DSym_TuneControl: r0 = tune control byte, or -1 to read.
+| 0x51FC4 DSym_Voices: r0 = 1..8 voices wanted, or -1 to read. The table at
+| 0x51FF0 rounds the count up to 1, 2, 4 or 8, as VIDC needs.
+| 0x51FF8 DSym_Pause: stop the song and silence every voice.
+| 0x52010 DSym_IntState: return with C set while the player is filling a
+| 0x52010 buffer (inside its interrupt code).
+| 0x5202C DSym_FreezeOutput: r0 = non-zero to freeze the buffer fill, -1 to
+| 0x5202C read. The flag lives in the immediate byte of the MOVS at &4EDE4.
+| 0x52064 Spread work for the buffer fill: compute up to 32 entries of the
+| 0x52064 pitch table per buffer by 64-bit long division (48 quotient bits),
+| 0x52064 counting down from the last entry. The table goes at &5231C.
+| 0x520F4 Keep the division state for the next buffer.
+| 0x52104 When the table is complete, note the time and the configured byte.
+| 0x52134 The player's timing constants: per-rate divisors, the current
+| 0x52134 tick length and the buffer period.
+| 0x52178 Sound_Configure's fill code: called by the sound DMA handler once
+| 0x52178 per buffer, in IRQ mode. Go to SVC mode with interrupts on.
+label 0x52178 dsym_fill
+label 0x52064 dsym_pitch_table_step
+label 0x5238C dsym_fill_ticks
+label 0x5240C dsym_mix_voice
+| 0x5218C While the pitch table is unfinished (r1 >= 0), do the next part of
+| 0x5218C it. Then count a number of buffers, and time them with
+| 0x5218C OS_ReadMonotonicTime, to find which VIDC clock the machine uses.
+| 0x521B8 The buffer count is patched in from the configured sample period.
+| 0x521C4 r3 is the clock found last time (0, 1 or 2), patched in at &4EC60.
+| 0x521D4 The elapsed time picks the clock: under &6E centiseconds 24 MHz
+| 0x521D4 (&5DC0 kHz), up to &76 36 MHz (&8CA0), else 25.175 MHz (&6257).
+| 0x521D4 A reading outside the window keeps the old clock.
+| 0x521F8 New clock: store it and its tick constants, then rescale the pitch
+| 0x521F8 step of every playing voice by clock / old clock (48-bit division).
+| 0x522F0 Also rescale the pitch table's start and step, and start building
+| 0x522F0 the table again over the next buffers.
+| 0x52364 The thresholds for the other two clocks.
+| 0x5238C Every buffer: if the output is frozen (the patched MOVS at &4EDEC
+| 0x5238C gives zero), just clear the buffer.
+| 0x5239C Run the sound-effect ticks: subtract the buffer length from a
+| 0x5239C counter, call sub_51A40 for each tick that passed, then start any
+| 0x5239C notes queued by DSym_PlayInstr (sub_5114C).
+| 0x523C4 Run the song ticks the same way: sub_50460 steps the song (a new
+| 0x523C4 row) and sub_5077C applies the effects.
+| 0x523F4 If the player is not playing, clear the buffer.
+| 0x5240C Mix one voice. The voice record (32 bytes at &4FD60): r1 position,
+| 0x5240C r2 pitch step, r3 loop start, r4 end, r5 sample address (bit 31 set
+| 0x5240C = stopped), r6 attenuation, r9 flags (bit 0 muted).
+| 0x52414 A stopped, muted or silent (attenuation &FE or more) voice only
+| 0x52414 clears its lane.
+| 0x5242C Attenuated: count the steps to the sample end in units of loop D's
+| 0x5242C step (&14 bytes) by long division, at most 208 steps (&1040 bytes),
+| 0x5242C and enter loop D that many steps before its end (&4E29C).
+| 0x524B8 Full volume: the same with loop B (&C bytes a step, &9C0 at most).
+| 0x5253C DSym_PlaySingle: play a range of song positions, r0 to r1
+| 0x5253C (+&30, +&34). r2 = -1 plays the range once, any other value loops
+| 0x5253C it (+&38). With r0 = -1, play the one pattern r1 instead (+&2C).
+| 0x5253C Clears the counters so that the sequencer starts at once.
+| 0x52590 The note period table of the tracker format: 16 fine-tune rows of 37
+| 0x52590 words, a zero and then the periods from &358 (856, C-1) down to &71
+| 0x52590 (113, B-3), as in the Amiga Protracker table.
+| 0x52F04 The log-volume table: tracker volume 0..64 to VIDC attenuation.
+| 0x53304 The eight voice records, 32 bytes each (see &4EE68).
+| 0x51940 Fold the pitch step into the loop length as well.
+| 0x51DE8 Return.
+| 0x520E4 Next entry.
+| 0x52278 New step = old step × clock (48-bit product in r8:r7), then divided
+| 0x52278 by the old clock (r12) one bit at a time, 48 quotient bits.
+| 0x524AC Enter loop D at most 208 steps before its end.
+
+# ----- DSymphonyPlayer: the sequencer -----
+label 0x53A04 dsym_song_tick
+label 0x53D20 dsym_effects_tick
+| 0x53A04 Song tick. Nothing to do unless the song plays (byte +&28). Count
+| 0x53A04 the ticks (r12-&9C) up to the speed (r12-&98); only on the first
+| 0x53A04 tick of a row read a new row.
+| 0x53A38 Choose the mode: a held row (+&54), one pattern only (+&2C, from
+| 0x53A38 DSym_PlaySingle), a range of positions (+&30..+&34) or the whole song.
+| 0x53A5C Whole song: r3 = song position, r8 = row (0..63), r9 = the
+| 0x53A5C patterns. Keep a copy for DSym_SongPos; position 0 row 0 may first
+| 0x53A5C need the song restarting (&510F8).
+| 0x53A78 For each voice (the count is patched in): a voice that a sound
+| 0x53A78 effect owns (+&80) is left alone. Otherwise look up the pattern for
+| 0x53A78 this voice in the sequence table (a halfword per voice per
+| 0x53A78 position, bit 12 set = no pattern), and copy the row's note word into
+| 0x53A78 the voice's slot at +&58; no note gives zero. Mark the voice (3).
+| 0x53AF0 Next row; after row 63 go to the next position, back to 0 after the
+| 0x53AF0 song length (+&48).
+| 0x53B40 One pattern only (r4): when it ends and no loop is wanted, stop
+| 0x53B40 the song. The rows are read as above but from the one pattern.
+| 0x53C00 A range of positions, from +&30 to +&34: keep the position inside
+| 0x53C00 the range, then read the row as for the whole song.
+| 0x53CD0 At the end of the range, stop unless the song loops.
+| 0x53D00 After row 63, the next position; past the end of the range go back
+| 0x53D00 to its start.
+| 0x53D20 Effects tick, every tick. First start any queued notes (sub_5114C).
+| 0x53D20 Then, for each voice, take its effect word (r12-&70 + 4 × voice):
+| 0x53D20 bit 31 = start the note on this tick (sub_51050), bits 16-21 the
+| 0x53D20 effect, bits 0-11 its parameter. The effect numbers are those of
+| 0x53D20 the Digital Symphony format; 0 to &F follow Protracker, &11 to &1F
+| 0x53D20 its extended E1x to EFx, and &20 up are Symphony's own pairs.
+| 0x53D60 Jump on the effect number; unused effects do nothing (&50FF4).
+| 0x53E6C A new note waits one tick: clear bit 31 and do nothing more.
+| 0x53E78 Effect 0, arpeggio; an optional volume slide up is in bits 8-11.
+| 0x53E90 Arpeggio: on ticks 0, 1, 2 (mod 3) play the note, then x, then y
+| 0x53E90 semitones up. The tick mod 3 comes from the song tick, or, if bit
+| 0x53E90 30 is clear, from the voice's own counter. Find the note's place in
+| 0x53E90 the voice's fine-tune row of the period table (37 words a row) and
+| 0x53E90 step on from there.
+| 0x53EC8 Turn the period into a pitch step with the table at &5231C (1024
+| 0x53EC8 entries, built for the VIDC clock) and give it to the voice record.
+| 0x53F78 Effect 1, portamento up, with an optional volume slide up.
+| 0x53F8C Portamento up: period - r8, at least &71 (113, B-3).
+| 0x53FBC Effect 2, portamento down.
+| 0x53FD0 Portamento down: period + r8, at most &358 (856, C-1).
+| 0x54000 Effect 3, tone portamento: a non-zero parameter sets the speed.
+| 0x54018 Slide the period towards the target note (r10-&25C) by the speed,
+| 0x54018 in the direction set when the note was read (r10-&29C). Stop on the
+| 0x54018 target. With glissando on (r10-&17C), round to the nearest semitone.
+| 0x540C4 Effect 4, vibrato: each non-zero nibble of the parameter replaces
+| 0x540C4 the remembered speed or depth.
+| 0x540F4 Vibrato: the waveform (r10-&1FC, bits 0-1) is the sine table at
+| 0x540F4 r12-&380, a ramp or a square. Depth × wave / 128 is added to or
+| 0x540F4 taken from the period by the sign bit of the position, which then
+| 0x540F4 advances by the speed.
+| 0x54188 Effect 5, tone portamento with a volume slide.
+| 0x541A4 Effect 6, vibrato with a volume slide.
+| 0x541C0 Effect 7, tremolo: as vibrato, but on the volume (clamped to 0..64),
+| 0x541C0 with depth × wave / 64.
+| 0x5428C Effect &A, volume slide: up by the high nibble, else down by the
+| 0x5428C low nibble.
+| 0x542A0 Volume up by r8, at most 64. Look the volume up in the log table and
+| 0x542A0 add the master attenuation (r6) to give the voice's attenuation.
+| 0x542D0 Volume down by r8, at least 0.
+| 0x542FC Effect &11, fine portamento up, on the first tick only, with a fine
+| 0x542FC volume slide up in bits 8-11.
+| 0x54320 Effect &12, fine portamento down.
+| 0x54344 Effect &14, vibrato waveform.
+| 0x54350 Effect &16, pattern loop, on the first tick only. Parameter 0 marks
+| 0x54350 the loop start row; n repeats back to it n times.
+| 0x54378 This looks like a bug in the player. The jump is meant to go into
+| 0x54378 the pending jump at r12+&3C (r3), but the STMIA uses r0, the loop
+| 0x54378 count (1..15). An unaligned STM on the ARM2 ignores the low two bits,
+| 0x54378 so this writes the position and row over the processor vectors at &0
+| 0x54378 and &4 (in SVC mode, zero page is writable). A tune that uses the
+| 0x54378 effect would not loop and could crash the machine. The row code at
+| 0x54378 &516BC does the same work correctly; this copy runs only when the
+| 0x54378 effect word lasts to a later first tick, as in a pattern delay.
+| 0x543A0 Effect &17, tremolo waveform.
+| 0x543AC Effect &19, retrigger the note every x ticks. Bit 30 set: count with
+| 0x543AC the song tick (tick mod x, by long division); else with the voice's
+| 0x543AC own counter (r10-&48).
+| 0x54410 Effect &1A, fine portamento up (low byte) and fine volume slide
+| 0x54410 down (bits 8-11).
+| 0x54434 Effect &1B, fine portamento down and fine volume slide down.
+| 0x54458 Effect &1C, note cut: at tick x, set the volume to 0 and the
+| 0x54458 attenuation to &FF (silent).
+| 0x544A8 Effect &1D, note delay: start the note at tick x.
+| 0x544E0 Effect &1E, pattern delay: hold the row for x + 1 more rows.
+| 0x54504 Effect &1F, invert loop ("funk it"): set its speed, the high nibble
+| 0x54504 of r10-&17C.
+| 0x54528 Effects &20 to &22: arpeggio, portamento up and portamento down,
+| 0x54528 each with a volume slide down in bits 8-11.
+| 0x54568 Effect &2A, a second volume slide, as effect &A.
+| 0x5457C Unreached here: give the voice the pitch of its present period.
+| 0x54598 Next voice. After all voices, do any pending jump (r12+&3C), and on
+| 0x54598 the first tick count down a pattern delay, holding the song position.
+label 0x546F0 dsym_start_notes
+label 0x549D4 dsym_set_pitch
+label 0x54A8C dsym_porta_target
+label 0x54D08 dsym_trigger
+label 0x54FE4 dsym_vu_fall
+| 0x545F4 Invert loop ("funk it"): at the speed set by effect &1F (looked
+| 0x545F4 up in the table at r12-&390), step through the sample's loop and
+| 0x545F4 invert one byte of it at a time (EOR 1: a sign flip in the VIDC log
+| 0x545F4 format).
+| 0x5467C Do a pending jump: go to the position (0 past the song end) and row
+| 0x5467C in r8, r9; clear it.
+| 0x5469C At position 0 row 0, after the first row was played: if every voice
+| 0x5469C is silent, the song has ended. Clear the song state; stop unless
+| 0x5469C the song loops.
+| 0x546F0 Start the notes of a new row, or those queued by DSym_PlayInstr.
+| 0x546F0 For each voice with flag bit 1 set (byte at &4FD38), take its note
+| 0x546F0 word (&4FD18): bits 0-5 the note (1..36), bits 6-12 the instrument
+| 0x546F0 (1..63), bits 14-19 the effect and bits 20-31 its parameter.
+| 0x5472C No note and no instrument: just restore the voice's pitch.
+| 0x54748 A new instrument. The instrument tables lie at r12+&1A0, one word
+| 0x54748 per instrument in each: +0 sample offset, +&100 length, +&200
+| 0x54748 volume, +&300 loop start, +&400 loop length, +&500 fine-tune. Take
+| 0x54748 the fine-tune and the volume, and reset the sample position.
+| 0x547A4 A new note: effects 3 and 5 (tone portamento) do not start it, and
+| 0x547A4 effect &15 sets the fine-tune first; effect 9 moves the start.
+| 0x547D8 Look up the period of the note in the fine-tune row, then reset the
+| 0x547D8 vibrato and tremolo positions unless their waveform's bit 2 says to
+| 0x547D8 keep them (effect &1D, note delay, starts nothing yet).
+| 0x5483C Set up the voice record: the sample address, and either the loop
+| 0x5483C (start and end, if the loop is longer than 2 bytes) or the end of
+| 0x5483C the sample with no loop.
+| 0x548B4 Then the effect, on the first tick of the row.
+| 0x548D0 The word "BASS" sits in the jump table's unused first slot.
+| 0x549D4 Give the voice the pitch step for its period.
+| 0x549F4 Effect &15, set fine-tune, before the note is looked up.
+| 0x54A04 Row effects, as the tick effects store them: the effect word gets
+| 0x54A04 the effect number at bits 16-21 and bit 31 ("new row") and goes to
+| 0x54A04 r10-&70 for the following ticks. Effects 0 and &20, arpeggio.
+| 0x54A34 Effects 1, 2, 4, 6, 7, &21 and &22: nothing to do on the first tick.
+| 0x54A58 Effect 3, tone portamento: the note is the target, not a new note.
+| 0x54A8C Set the tone portamento target to the note's period and the
+| 0x54A8C direction from the present period.
+| 0x54AE4 Effect 5, tone portamento with a volume slide.
+| 0x54B18 Effect 9, sample offset.
+| 0x54B20 Sample offset: parameter × 128 bytes (0 repeats the last one); if
+| 0x54B20 it is past the end, the sample does not play.
+| 0x54B54 Effect &A, volume slide, with a portamento up of bits 8-11 at once.
+| 0x54B70 Effect &B, position jump.
+| 0x54B80 Effect &C, set volume (at most 64).
+| 0x54BB0 Effect &D, pattern break: the next position, at the given row.
+| 0x54BD8 Effect &F, set speed (ticks a row).
+| 0x54BE4 Effects &11 and &12: fine portamento up and down with a fine volume
+| 0x54BE4 slide up, once.
+| 0x54C2C Effect &13, glissando control (low nibble of r10-&17C).
+| 0x54C44 Effect &14, vibrato waveform. Effect &15, set fine-tune.
+| 0x54C60 Effect &16, pattern loop (see &50DAC).
+| 0x54CB0 Effect &17, tremolo waveform.
+| 0x54CC0 Effect &19, retrigger: remember the count; bit 30 says to count
+| 0x54CC0 with the song tick. A note with no number retriggers at once.
+| 0x54D08 Restart the voice's sample from its offset, with its loop or its
+| 0x54D08 end, as at &51298.
+| 0x54D88 Effects &1A and &1B: fine portamento and fine volume slide down.
+| 0x54E08 Effect &1C, note cut: at tick 0 cut at once.
+| 0x54E40 Effect &1D, note delay: the note waits for tick x.
+| 0x54E6C Effect &1E, pattern delay. Effect &1F, invert loop speed.
+| 0x54EAC Effect &2A, volume slide with a portamento down of bits 8-11.
+| 0x54EC8 Effect &2B, line jump: the given row of the same position.
+| 0x54EEC Effect &2F, set tempo, and the tick length with it.
+| 0x54F0C Effect &30, set stereo: 1..7 picks a default position, else bits
+| 0x54F0C 4 up give the position itself.
+| 0x54F4C Effect &31, call the up-call vector (DSym_UpCallVector) with the
+| 0x54F4C parameter in r0. The vector is the literal at &519C0.
+| 0x54F68 Effect &32, unset sample repeat: let the sample play to its end.
+| 0x54FA4 Unused effects: refresh the pitch only.
+| 0x54FC0 Store the effect word and clear the voice's "new note" flag.
+| 0x54FE4 VU levels fall: per tick, the four VU bytes of voices 0-3 (r12-&80)
+| 0x54FE4 drop by the gravity (patched in) and stop at zero; also count down
+| 0x54FE4 four per-voice timers at &4FD40.
+| 0x55068 The return is patched: for more than four voices it becomes
+| 0x55068 "STR r0,[r12,#-&74]" (from the table at &52004), and the code runs on into
+| 0x5506C for voices 4-7. That is why nothing branches to &51AC8.
+| 0x5506C The same for voices 4-7 (r12-&7C).
+| 0x550DC Eight bytes and a -1 with no known use. Then the VU fall step (2),
+| 0x550DC and 20000 and 13 for the timing code at &51E10.
+| 0x550F4 Wait for three vertical syncs (OS_Byte &13), so that a change to the
+| 0x550F4 sound system does not click.
+
+# ----- DSymphonyPlayer: configuration and tables -----
+label 0x55628 dsym_build_pitch_table
+label 0x568C0 dsym_convert_samples
+| 0x55110 DSym_Configure: hook the player into the sound system, or with
+| 0x55110 r0 = -1 unhook it. Put the address of the fill code (&4EBD4) in
+| 0x55110 the channel handler block at &4E554 for Sound_Configure.
+| 0x5513C Only if no old configuration is kept yet: read and keep the stereo
+| 0x5513C position of all eight voices (Sound_Stereo with -128 reads), and
+| 0x5513C mark each voice clear (3).
+| 0x55174 Keep the old configuration (Sound_Configure with zeros reads it)
+| 0x55174 and whether sound was on (Sound_Enable 0 reads it), so that
+| 0x55174 DSym_Final can put them back.
+| 0x551A4 Turn sound on. With output locked, set the rate for the tracks
+| 0x551A4 (&4E5D0) and voices (&4E5D4). Then give Sound_Configure the voices,
+| 0x551A4 &D0 (208) bytes a voice per buffer, the rounded sample period and
+| 0x551A4 the channel handler. Then reset the stereo and the parameters, and
+| 0x551A4 unlock.
+| 0x551F8 Unhook: if the player was hooked in, put back the old configuration
+| 0x551F8 and stereo positions and the old sound on/off state.
+| 0x55250 The log2 of each voice count (1, 2, 4, 8) as bytes, indexed by count.
+| 0x55258 Set the rate: r0 = tracks in the song, r1 = voices. Round the
+| 0x55258 sample period (µs, at &52070) down to a multiple of the voice
+| 0x55258 count, at least 3 × voices, with period × voices below 256.
+| 0x552C4 Patch every mixing loop's store slots with "STRB r0,[r12],#voices":
+| 0x552C4 each voice writes every n-th byte of the interleaved buffer. The
+| 0x552C4 four loops have 208 slots each; the two silent-voice routines four.
+| 0x5532C Patch the other code. The same STRB at &4E468. "MOV lr,#voices" at
+| 0x5532C &4EE4C and &4A5EC. Then by log2(voices), from the tables at &52030:
+| 0x5532C "ADD r10,r12,#208 × voices", "SUB r12,r12,#208 × voices", the
+| 0x5532C "SUB pc,r3,r0,LSL #n" that enters a loop at the right step, and a
+| 0x5532C shift right by log2(voices).
+| 0x553B4 Work out the timing constants. q = 20000 × voices / period (by
+| 0x553B4 32-bit long division), then r1 = (q >> 4) × 1000.
+| 0x55470 With interrupts off, take the tick length for the clock found last
+| 0x55470 (the index at &4EC20) and keep it at &4FC34, then its products with
+| 0x55470 the tempo (&4FC30) and with 1000.
+| 0x554CC The number of buffers to time for the clock check: 60 × r1 /
+| 0x554CC (1000 × the 24 MHz tick length). Patch it into the MOV and ORR at
+| 0x554CC &4EC14 as two bytes, and keep it at &4EBAC.
+| 0x55520 Patch the voice loops: the track count (r9) at &504E0 and the
+| 0x55520 track count less 1 at &4E810; the voice count (r10) at &51A34 and
+| 0x55520 less 1 at &4E730 and &4ECBC. Then the VU code's return, and the
+| 0x55520 VU fall step from &51B44 into the eight SUBS at &51A94.
+| 0x55594 Build the pitch table for this rate, then unlock.
+| 0x555A8 The returns for the VU code at &51AC4, by voice count: LDMFD for up
+| 0x555A8 to four voices, and the STR that runs on into &51AC8 for more.
+| 0x555D4 Instruction tables indexed by log2(voices): ADD r10,r12 and SUB
+| 0x555D4 r12,r12 by 208 × voices, SUB pc,r3,r0 with LSL #3 down to #0,
+| 0x555D4 and MOV r0,r0 with LSR #0 to #3.
+| 0x55614 The sample period in µs (24 by default), its copy, the scale
+| 0x55614 constant &B26FB0 and, at &5207C, the period times that constant,
+| 0x55614 written by &52084.
+| 0x55628 Build the pitch table. Ask the fill code to check the clock, wait
+| 0x55628 until it has, then for each period 0..1023 work out the pitch step:
+| 0x55628 (clock × K) / (period × base), as a 48-bit quotient by long division.
+| 0x55730 Copy the 65-byte log-volume table into place and note the time.
+| 0x5577C The log-volume table (tracker volume 0..64 to attenuation).
+| 0x557C0 Linear to VIDC log: 256 bytes, indexed by a signed 8-bit sample.
+| 0x558C0 The pitch table: 1024 words, one per period, built at run time.
+| 0x568C0 Convert the tune's samples (r0 = address, r1 = length) in place,
+| 0x568C0 once: each byte is a delta, so keep a running sum; turn the sum into
+| 0x568C0 VIDC log form through the table at &5221C and take off the
+| 0x568C0 attenuation for the present Sound_Volume.
+| 0x5691C Sixteen bytes at a time while the address is word aligned.
+| 0x56AAC Lock: keep and clear the "playing" flag (so the fill code mixes
+| 0x56AAC nothing), and stop every voice.
+| 0x56ACC Unlock: put the "playing" flag back.
+| 0x52538 Enter loop B at most 208 steps before its end.
+| 0x53BC0 Copy the row's note word for this voice from the one pattern.
+| 0x53C80 As at &50524: the pattern for the voice at this position, and the
+| 0x53C80 row's note word.
+| 0x53E14 Effects &2B to &3F do nothing on later ticks.
+| 0x53F48 The pitch for the stepped note.
+| 0x54098 Stop at the first period in the row not greater than the target.
+| 0x54174 Advance the vibrato position by the speed.
+| 0x54240 Apply to the volume, clamp to 0..64 and set the attenuation.
+| 0x54674 Invert one byte of the loop.
+| 0x54960 Effects &23 to &29, &2C to &2E and &33 up: no row action.
+| 0x55064 Store the fallen VU levels.
+| 0x553AC And the same shift into the code after loop B.
+| 0x55438 The tick lengths for the three clocks go in the table at &4EB90:
+| 0x55438 13 × voices for 24 MHz, then that scaled by 24000/36000 and by
+| 0x55438 24000/25175.
+| 0x556A8 The step between table entries (&320 × clock), so that each entry
+| 0x556A8 needs one 48-bit division.
+| 0x5699C The same for the second, third and fourth words of the sixteen.
+| 0x56A9C Fewer than sixteen bytes left: finish a byte at a time.
+| 0x5571C Store the entry and step the divisor down to the next period.
+| 0x56A38 The fourth word, then store all sixteen bytes.
+| 0x56A04 The third word: each byte adds to the running sum, then the table.
+| 0x55404 Then the tick length for 36 MHz.
+
+# ----- The tune and the 3D objects (data after the player) -----
+label 0x56AE0 tune_sequence
+label 0x56EF0 tune_patterns
+label 0x5FCF0 tune_samples
+label 0x872D0 object_data
+| 0x532AC The tune's counts, set in the file: &21 (33) positions and &47 (71)
+| 0x532AC patterns. The number of tracks (8) is at &4E5D0.
+| 0x53404 The instrument tables (r12+&1A0, r12 = &4FCC0), one word an
+| 0x53404 instrument, filled in the file for 22 instruments: +0 the sample's
+| 0x53404 offset from &5353C, +&100 its length, +&200 its volume (0..64),
+| 0x53404 +&300 its loop start, +&400 its loop length (2 or less: no loop) and
+| 0x53404 +&500 its fine-tune. Lengths are in bytes.
+| 0x56ADC The total length of the samples: &1FA42 bytes.
+| 0x56AE0 The tune. The sequence table: for each of the 33 positions, a
+| 0x56AE0 halfword for each of the 8 tracks, the pattern that the track plays
+| 0x56AE0 (bit 12 set: none). It is followed by the 71 patterns and the
+| 0x56AE0 samples, which end at &7788E. The words from there to &7F42C are
+| 0x56AE0 zero.
+| 0x56EF0 The patterns: 256 bytes each, 64 rows of one note word (see
+| 0x56EF0 dsym_start_notes) for one track.
+| 0x5FCF0 The samples, delta-coded signed bytes in the file. At start-up
+| 0x5FCF0 dsym_convert_samples rewrites them in place as VIDC log bytes.
+| 0x872D0 The 3D objects: 28 records, one for each entry of ws.objects, which
+| 0x872D0 holds their offsets from &825C until start-up adds the load address.
+
+
+# New in the full game.
+ws 0x124 4 hiscore_1        # the high-score table's scores, best first: 25000, 10000, 5000
+ws 0x128 4 hiscore_2
+ws 0x12C 4 hiscore_3
+| 0xA6B4 Game over. A score above hiscore_3 enters the table: move the
+| 0xA6B4 lower rows (scores and 32-byte text lines in credits_text) down,
+| 0xA6B4 blank the new row, put the "<" cursor in it (name_buffer) and copy
+| 0xA6B4 score_text after the name, one place further right for each digit
+| 0xA6B4 fewer than 100000 and 10000.
+| 0xA7EC Name entry: game_state 2, flush the keyboard buffer (OS_Byte &15),
+| 0xA7EC a slow camera (view_z &500, view_y -&A01) and the ship spinning;
+| 0xA7EC the object at objects+&20 becomes active at its position, then respawn.
+| 0xA898 No new high score: play the title music again (positions 0 to &30).
+| 0x189A0 game_state 2: the high-score picture and the table's three rows,
+| 0x189A0 then pull the camera towards view_z &900.
+| 0x182D4 Title screen, while the music plays: the cheat. Scan the keyboard
+| 0x182D4 (OS_Byte &7A); the next letter of cheat_keys moves cheat_pos on,
+| 0x182D4 the last one (still held) is ignored, any other key ends the
+| 0x182D4 check. After 17 letters: cheat := 1 and a palette flash (&A).
+label 0x19700 launch_fighter
+| 0x19700 Type 7 each frame: count +&2C down; at -1 reload it
+| 0x19700 from +&30 and launch a free type 8: copy the
+| 0x19700 launcher's position (+&68), matrix (+&8C) and velocity (+&50), give
+| 0x19700 it full strength and add it to the enemies.
+| 0x197A4 velocity -= 256 x third row (+&BC): it leaves backwards.
+| 0xA744 The new row: 20 spaces with "<" first, where the name goes.
+| 0xA7A4 The score's eight characters from score_text.
+| 0xA86C The object takes full strength and turn rates &18 and 6, and the
+| 0xA86C ship's position (+&68).
+| 0x19778 Full strength (+&28 into +&24), active, and at the end of the
+| 0x19778 enemies list.
+| 0xBF58 rapid_time counts down; when it reaches 0 rapid fire ends:
+| 0xBF58 got_rapid := 0, sound +&14 and the reload period (+&30) back to
+| 0xBF58 8 for ship 0 or 5 for ship 1.
+| 0xA6E0 Above hiscore_2: row 2 (score and text line) moves to row 3 and
+| 0xA6E0 the new score takes row 2.
+| 0xA718 Above hiscore_1: row 1 moves to row 2 and the new score takes row 1.
+| 0xBFA4 thrust_time counts down; when it reaches 0 the thrust power-up
+| 0xBFA4 ends: got_thrust := 0, sound +&14 and the thrust exponent (+&4C)
+| 0xBFA4 back to &C.
+| 0x183C0 Space: the variations menu (title_page 2) for &8C frames.
+| 0xAADC Random turn rates: +&80 and +&88 from rng >> 26; type &18 (four type 8 fighters joined) has +&84 in place of +&88, from rng >> 24 (four times faster).

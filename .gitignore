@@ -1,0 +1,24 @@
+# Copies of the original program and everything generated from it. These
+# hold the original's code, so they stay out of the repository: make them
+# again from your own copy of the game (see README.md).
+*.bin
+proggy.s
+proggy.c
+loadcode.c
+untraced.txt
+ghidra/proj*.gpr
+ghidra/proj*.rep/
+ghidra/log*.txt
+ghidra/untraced.txt
+
+.DS_Store
+__pycache__/
+*.mid
+*.png
+build/
+full/*.s
+full/align.txt
+full/untraced.txt
+
+# The original game discs.
+original/
