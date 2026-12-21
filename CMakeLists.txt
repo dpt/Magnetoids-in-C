@@ -15,10 +15,17 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 find_library(MATH_LIBRARY m)
 
+# The tests and Memory.h check with assert(), so keep assertions enabled in
+# every config.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
+endif()
+
 if(MSVC)
-  add_compile_options(/W4)
+  add_compile_options(/W4 /UNDEBUG)
 else()
-  add_compile_options(-Wall -Wextra -pedantic -fwrapv -fno-common)
+  add_compile_options(-Wall -Wextra -pedantic -fwrapv -fno-common -UNDEBUG)
+  set(CMAKE_C_FLAGS_RELWITHDEBINFO "-O2 -g" CACHE STRING "" FORCE)
   add_compile_options($<$<CONFIG:Debug>:-fsanitize=address,undefined>)
   add_link_options($<$<CONFIG:Debug>:-fsanitize=address,undefined>)
 endif()
