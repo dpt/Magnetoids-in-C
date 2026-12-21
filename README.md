@@ -894,3 +894,11 @@ it. They say "quirk preserved" or "bug preserved". Examples:
   parameter as an address (`DSymphony.c`).
 - Searches that do not stop at the end marker still do not, where the
   data keeps them in range (`Main.c`).
+
+## Licence
+
+The reverse engineering, documentation and port are under the MIT licence.
+See `LICENSE`. The original Magnetoids files (`proggy.bin`, `loadcode.bin`,
+`title.mid` and the contents of `original/`) are not covered. They remain the
+work of their authors and are distributed under the terms in the game's
+`!Help` file.
