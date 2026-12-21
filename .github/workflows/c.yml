@@ -1,0 +1,61 @@
+name: C
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# No game data is in the repository, so the tests that run the game skip
+# themselves (return code 77) and only FloatTest runs in full.
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    # ponytail: Ubuntu has no SDL3 package, so this job builds the engine
+    # and tests only. Build SDL3 from source here if the host needs checking.
+    - name: Configure
+      run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+
+    - name: Build
+      run: cmake --build build
+
+    - name: Run tests
+      run: ctest --test-dir build --output-on-failure
+
+  macos:
+    runs-on: macos-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install SDL3
+      run: brew install sdl3
+
+    - name: Configure
+      run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+
+    - name: Build
+      run: cmake --build build
+
+    - name: Run tests
+      run: ctest --test-dir build --output-on-failure
+
+  windows:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install SDL3 (vcpkg)
+      run: vcpkg install sdl3:x64-windows
+
+    - name: Configure
+      run: cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows
+
+    - name: Build
+      run: cmake --build build --config Debug
+
+    - name: Run tests
+      run: ctest --test-dir build -C Debug --output-on-failure

@@ -28,10 +28,14 @@ add_library(MagnetoidsLib STATIC
   libraries/Magnetoids/Engine/Workspace.h)
 target_include_directories(MagnetoidsLib PUBLIC include)
 
-# The SDL3 host.
-find_package(SDL3 REQUIRED)
-add_executable(magnetoids apps/sdl3/Main.c)
-target_link_libraries(magnetoids PRIVATE MagnetoidsLib SDL3::SDL3)
+# The SDL3 host. Without SDL3 only the engine and the tests are built.
+find_package(SDL3 CONFIG)
+if(SDL3_FOUND)
+  add_executable(magnetoids apps/sdl3/Main.c)
+  target_link_libraries(magnetoids PRIVATE MagnetoidsLib SDL3::SDL3)
+else()
+  message(WARNING "SDL3 not found: the magnetoids host will not be built")
+endif()
 
 # Checks of the software floating point against hand-worked results.
 enable_testing()
