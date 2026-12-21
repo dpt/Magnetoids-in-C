@@ -26,13 +26,14 @@ jobs:
     - name: Run tests
       run: ctest --test-dir build --output-on-failure
 
+  # Runs on a self-hosted Mac, which already has SDL3 from Homebrew. Push
+  # only: the repository is public, so pull requests from forks must not run
+  # code on that machine.
   macos:
-    runs-on: macos-latest
+    if: github.event_name == 'push'
+    runs-on: [self-hosted, macOS, ARM64]
     steps:
     - uses: actions/checkout@v4
-
-    - name: Install SDL3
-      run: brew install sdl3
 
     - name: Configure
       run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
