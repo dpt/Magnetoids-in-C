@@ -1,5 +1,7 @@
 # Magnetoids in C
 
+[![C](https://github.com/dpt/Magnetoids-in-C/actions/workflows/c.yml/badge.svg)](https://github.com/dpt/Magnetoids-in-C/actions/workflows/c.yml)
+
 A reverse engineering of _Magnetoids_ (Oregan Developments, 1994), the
 Acorn Archimedes 3D game in the style of Asteroids, and a port of it to
 portable C99. A small SDL3 host runs it on modern machines. The code and
