@@ -6,7 +6,7 @@
  * The game's software floating point and the ARM shifts it relies on.
  *
  * A number is two words (m, e) with the value m x 2^-e. See "Floating
- * point" in README.md. The original inlines each operation as a macro, with
+ * point" in docs/code.md. The original inlines each operation as a macro, with
  * different registers at each place (the "variants" in the listing). Here
  * each operation is one function. They keep the original's exact results,
  * including its quirks, which the game's behaviour depends on.

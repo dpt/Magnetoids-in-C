@@ -22,7 +22,7 @@
 /** The end marker of the game's lists. */
 #define END_MARKER 0x80000000u
 
-/* Object record fields. See "3D objects" in README.md. */
+/* Object record fields. See "3D objects" in docs/formats.md. */
 #define obj_TYPE     0x18u /* byte: object type */
 #define obj_ACTIVE   0x19u /* byte: 0 = inactive */
 #define obj_SHIELD   0x24u /* shield strength; below 0 destroys the object */

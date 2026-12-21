@@ -105,7 +105,7 @@ keymap[] =
   { 69, SDL_SCANCODE_J },
   { 70, SDL_SCANCODE_K },
   { 73, SDL_SCANCODE_RETURN },
-  { 79, SDL_SCANCODE_APOSTROPHE }, // ' is taken to be 79: see README.md
+  { 79, SDL_SCANCODE_APOSTROPHE }, // ' is taken to be 79: see docs/code.md
   { 81, SDL_SCANCODE_S },
   { 82, SDL_SCANCODE_C },
   { 83, SDL_SCANCODE_G },
