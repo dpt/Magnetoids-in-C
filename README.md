@@ -43,7 +43,7 @@ it on only if all of its files are present and unchanged.
 
 ## Building
 
-You need a C99 compiler, CMake 3.20 or later and SDL3.
+You need a C99 compiler, CMake 3.20 or later and, for the host, SDL3.
 
 ```sh
 cmake -B build
@@ -51,16 +51,37 @@ cmake --build build
 ctest --test-dir build
 ```
 
-This builds the `magnetoids` host and the tests. The tests that run the
-game need your own files in the source folder: the demo's `Proggy` as
-`proggy.bin` and the full game's `Maincode` as `full/maincode.bin`.
-CTest skips each test whose file is missing.
+This builds the `magnetoids` host and the tests. Without SDL3 it builds
+only the engine and the tests. The tests that run the game need your own
+files in the source folder: the demo's `Proggy` as `proggy.bin` and the
+full game's `Maincode` as `full/maincode.bin`. CTest skips each test
+whose file is missing.
+
+If SDL3 is installed in a non-standard location, pass the directory
+containing `SDL3Config.cmake` when configuring. For example, with the
+SDL3 Windows development package unpacked to `C:/SDL3`:
+
+```sh
+cmake -B build -DSDL3_DIR="C:/SDL3/cmake"
+```
+
+Multi-config generators such as Visual Studio place the executable under
+`build/<Config>`, and CTest needs the configuration:
+`ctest --test-dir build -C Debug`.
 
 ## Running
 
 ```sh
 ./build/magnetoids path/to/!MGNTOIDS/Proggy    # the demo
 ./build/magnetoids path/to/!Mgntoids/Maincode  # the full game
+```
+
+With Visual Studio, build and run it from Command Prompt using the
+selected configuration directory (here, `Debug`):
+
+```cmd
+cmake --build build --config Debug
+build\Debug\magnetoids.exe "path\to\!Mgntoids\Maincode"
 ```
 
 The window shows the 320 × 256 mode 13 screen at twice its size, and can
