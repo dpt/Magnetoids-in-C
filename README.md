@@ -25,10 +25,10 @@ full game. The port loads the original's files at run time.
 
 ## The game files
 
-| Game      | Application | File the port needs | Load address |
-|-----------|-------------|---------------------|--------------|
-| Demo      | `!MGNTOIDS` | `Proggy` (512 KB)   | &825C        |
-| Full game | `!Mgntoids` | `Maincode` (621,992 bytes) | &A000 |
+| Game      | Application | File the port needs        | Load address |
+| --------- | ----------- | -------------------------- | ------------ |
+| Demo      | `!MGNTOIDS` | `Proggy` (512 KB)          | &825C        |
+| Full game | `!Mgntoids` | `Maincode` (621,992 bytes) | &A000        |
 
 The port tells the two apart by the file's size. RISC OS file type
 suffixes on the name, such as `Maincode,a000-a000`, are fine.
@@ -74,37 +74,37 @@ keys choose the ship, the controls, the sensitivity and the
 auto-centring. Fire starts a game.
 
 |               | Keyboard A | Keyboard B | Mouse         |
-|---------------|------------|------------|---------------|
-| Turn left    | Z          | ,          | Move left     |
-| Turn right   | X          | .          | Move right    |
-| Nose up, down | /, '      | X, S       | Move up, down |
-| Thrust       | Space      | Space      | Left button   |
-| Fire lasers  | Return     | A          | Right button  |
-| Fire missile | Shift      | /          | Middle button |
+| ------------- | ---------- | ---------- | ------------- |
+| Turn left     | Z          | ,          | Move left     |
+| Turn right    | X          | .          | Move right    |
+| Nose up, down | /, '       | X, S       | Move up, down |
+| Thrust        | Space      | Space      | Left button   |
+| Fire lasers   | Return     | A          | Right button  |
+| Fire missile  | Shift      | /          | Middle button |
 
 One ship yaws to turn and the other rolls. During play, Cursor Up and
 Down move the camera, F1 pauses (Space to go on) and Escape ends the game.
 
 ## Layout
 
-| Path | Contents |
-|------|----------|
+| Path                                       | Contents                                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
 | `include/`, `libraries/Magnetoids/Engine/` | The engine: the game code (`Main.c`), the RISC OS calls (`Os.c`) and the music player (`DSymphony.c`). |
-| `apps/sdl3/` | The SDL3 host. |
-| `tests/` | Unit tests and headless runs of each game. |
-| `tools/` | The tracing ARM disassembler and tools that write the pictures, models and music. |
-| `names.txt`, `seeds.txt` | Names, comments and entry points for the demo's listing; `full/` holds the same for the full game. |
-| `ghidra/` | Scripts for the Ghidra decompiler output. |
+| `apps/sdl3/`                               | The SDL3 host.                                                                                         |
+| `tests/`                                   | Unit tests and headless runs of each game.                                                             |
+| `tools/`                                   | The tracing ARM disassembler and tools that write the pictures, models and music.                      |
+| `names.txt`, `seeds.txt`                   | Names, comments and entry points for the demo's listing; `full/` holds the same for the full game.     |
+| `ghidra/`                                  | Scripts for the Ghidra decompiler output.                                                              |
 
 The documents:
 
-| Document | Contents |
-|----------|----------|
-| `docs/formats.md` | The demo's files, the layout of `Proggy` and the data formats: screen, pictures, sprites, font, 3D objects. |
-| `docs/code.md` | The original code: start-up, the main loop, controls, floating point, the music player and the RISC OS calls. |
-| `docs/full-game.md` | How the full game differs from the demo. |
-| `docs/port.md` | How the C port is laid out and each place where it differs from the original. |
-| `docs/tools.md` | How to make the annotated listings and the decompiler output again. |
+| Document            | Contents                                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `docs/formats.md`   | The demo's files, the layout of `Proggy` and the data formats: screen, pictures, sprites, font, 3D objects.   |
+| `docs/code.md`      | The original code: start-up, the main loop, controls, floating point, the music player and the RISC OS calls. |
+| `docs/full-game.md` | How the full game differs from the demo.                                                                      |
+| `docs/port.md`      | How the C port is laid out and each place where it differs from the original.                                 |
+| `docs/tools.md`     | How to make the annotated listings and the decompiler output again.                                           |
 
 ## Status
 

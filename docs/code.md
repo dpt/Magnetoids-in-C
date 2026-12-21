@@ -36,17 +36,17 @@ Proggy contains a complete RISC OS relocatable module:
 "DSymphonyPlayer 1.00 (22 Feb 1993) © BASS 1991/92, Freeware". It plays music
 in the Digital Symphony format. The header is at &49E70:
 
-| Offset | Entry |
-|--------|-------|
-| +&39C  | Initialisation (&4A20C) |
-| +&428  | Finalisation (&4A298) |
+| Offset | Entry                         |
+| ------ | ----------------------------- |
+| +&39C  | Initialisation (&4A20C)       |
+| +&428  | Finalisation (&4A298)         |
 | +&344  | Service call handler (&4A1B4) |
-| +&38   | Title string |
-| +&48   | Help string |
-| +&84   | Command table |
-| —      | SWI chunk &45880 |
-| +&438  | SWI handler (&4A2A8) |
-| +&4F4  | SWI name table |
+| +&38   | Title string                  |
+| +&48   | Help string                   |
+| +&84   | Command table                 |
+| —      | SWI chunk &45880              |
+| +&438  | SWI handler (&4A2A8)          |
+| +&4F4  | SWI name table                |
 
 The game does not load the module into the RMA. It calls `sub_49E9C`, which
 branches directly to the SWI handler with the SWI number in r11. The handler
@@ -110,10 +110,10 @@ processor's vectors. The same effect on the first tick (&516BC) is correct.
 
 These routines are complete but nothing in the binary calls them:
 
-| Address        | What it seems to do |
-|----------------|---------------------|
-| &16874–&16964  | High-score name entry. Reads keys with OS_Byte &91 into a 9-character name and handles Return (&0D) and Delete (&7F). It sets game state 0 when done. |
-| &4EBE8         | A timing routine with OS_ReadMonotonicTime. It ends with `B &4A5EC`. |
+| Address       | What it seems to do                                                                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| &16874–&16964 | High-score name entry. Reads keys with OS_Byte &91 into a 9-character name and handles Return (&0D) and Delete (&7F). It sets game state 0 when done. |
+| &4EBE8        | A timing routine with OS_ReadMonotonicTime. It ends with `B &4A5EC`.                                                                                  |
 
 Nothing branches to &51AC8 either, but it is used: it lowers the VU levels of
 voices 4 to 7. With eight voices `dsym_set_rate` patches the return at &51AC4
@@ -123,19 +123,19 @@ so that the code runs on into it.
 
 The program makes these SWI calls. The names come from Arculator's SWI table.
 
-| SWI | Use |
-|-----|-----|
-| OS_Byte, OS_Word | Read the keyboard and the mouse; set the screen bank and similar functions. |
-| OS_WriteC, OS_WriteI (VDU 12, 16, 17, 19, 22), OS_Write0 | Set the screen mode and the palette; clear the screen; write text. |
-| OS_RemoveCursors | Hide the text cursor. |
-| OS_ReadVduVariables, OS_ReadDynamicArea | Find the screen memory. |
-| OS_File | Load files. |
-| OS_BinaryToDecimal | Show the score. |
-| OS_ReadMonotonicTime | Timing. |
-| OS_ReadUnsigned | Read a number from a string. |
-| OS_EnterOS, OS_IntOff, OS_IntOn | Supervisor mode and interrupt control, probably to access the hardware directly. |
+| SWI                                                       | Use                                                                                                 |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| OS_Byte, OS_Word                                          | Read the keyboard and the mouse; set the screen bank and similar functions.                         |
+| OS_WriteC, OS_WriteI (VDU 12, 16, 17, 19, 22), OS_Write0  | Set the screen mode and the palette; clear the screen; write text.                                  |
+| OS_RemoveCursors                                          | Hide the text cursor.                                                                               |
+| OS_ReadVduVariables, OS_ReadDynamicArea                   | Find the screen memory.                                                                             |
+| OS_File                                                   | Load files.                                                                                         |
+| OS_BinaryToDecimal                                        | Show the score.                                                                                     |
+| OS_ReadMonotonicTime                                      | Timing.                                                                                             |
+| OS_ReadUnsigned                                           | Read a number from a string.                                                                        |
+| OS_EnterOS, OS_IntOff, OS_IntOn                           | Supervisor mode and interrupt control, probably to access the hardware directly.                    |
 | Sound_Configure, Sound_Enable, Sound_Stereo, Sound_Volume | Set up the sound system. The music player is inside the program. It uses no separate player module. |
-| Joystick_Read | Acorn joystick controls. |
+| Joystick_Read                                             | Acorn joystick controls.                                                                            |
 
 ## Game code
 
@@ -172,10 +172,10 @@ repeated byte-identical sequences, most of them these operations. The listing
 marks each copy with `>>> NAME` and `<<< end of NAME` (see `macro` in
 `names.txt`). A copy that uses other registers is marked as a variant.
 
-| Macro  | Words | Copies | Operation |
-|--------|-------|--------|-----------|
+| Macro  | Words | Copies | Operation                                    |
+| ------ | ----- | ------ | -------------------------------------------- |
 | FADD   | 36    | 144    | (r2,r3) := (r2,r3) + (r0,r1), then normalise |
-| FMULSP | 17    | 111    | (r0,r1) := (r0,r1) × (sp,lr) |
+| FMULSP | 17    | 111    | (r0,r1) := (r0,r1) × (sp,lr)                 |
 
 ### Joystick at &33A0000
 
@@ -192,20 +192,20 @@ Acorn's joystick with Joystick_Read.
 The title screen has a variations menu (`options_menu`, &16484). Cursor Up
 and Down choose a row; Cursor Left and Right change it:
 
-| Row | Setting |
-|-----|---------|
-| 0 | The ship (`ws.ship`, 0 or 1). Ship 1 rolls where ship 0 yaws. |
-| 1 | The control method (`ws.control`). It also sets the keys and the inertia. |
-| 2 | The turn speed (`ws.turn_speed`, 8 to &40). It also sets the mouse speed. |
-| 3 | The inertia (`ws.inertia`, &C0 to &100). |
+| Row | Setting                                                                   |
+| --- | ------------------------------------------------------------------------- |
+| 0   | The ship (`ws.ship`, 0 or 1). Ship 1 rolls where ship 0 yaws.             |
+| 1   | The control method (`ws.control`). It also sets the keys and the inertia. |
+| 2   | The turn speed (`ws.turn_speed`, 8 to &40). It also sets the mouse speed. |
+| 3   | The inertia (`ws.inertia`, &C0 to &100).                                  |
 
-| Control | Turn | Thrust | Fire | Special |
-|---------|------|--------|------|---------|
-| 0 Mouse | Mouse | Select | Adjust | Menu |
-| 1 Acorn joystick (Joystick_Read) | Stick | Space | Return or button | Shift |
-| 2 Joystick at &33A0000 | Stick | Space | Return or button | Shift |
-| 3 Keyboard | ' / pitch, X Z yaw | Space | Return | Shift |
-| 4 Keyboard | S X pitch, . , yaw | Space | A | / |
+| Control                          | Turn               | Thrust | Fire             | Special |
+| -------------------------------- | ------------------ | ------ | ---------------- | ------- |
+| 0 Mouse                          | Mouse              | Select | Adjust           | Menu    |
+| 1 Acorn joystick (Joystick_Read) | Stick              | Space  | Return or button | Shift   |
+| 2 Joystick at &33A0000           | Stick              | Space  | Return or button | Shift   |
+| 3 Keyboard                       | ' / pitch, X Z yaw | Space  | Return           | Shift   |
+| 4 Keyboard                       | S X pitch, . , yaw | Space  | A                | /       |
 
 The keys are kept as INKEY numbers (`ws.turn_keys`, `ws.thrust_key`,
 `ws.fire_key`, `ws.special_key`) and tested with OS_Byte &81. The listing
@@ -231,11 +231,11 @@ unrolled STM of 12 registers. It advances the random number generator
 (`ws.rng`, a shift register with feedback `ws.rng_taps`). It moves the music
 volume towards `ws.volume_target` and then acts on `ws.game_state`:
 
-| State | Meaning |
-|-------|---------|
-| 0 | Title and attract screens. Escape quits to the desktop. |
-| 1 | Playing. Escape sets the lives to 0 and kills the ship. |
-| 2 | High-score name entry. Nothing sets this state: the name-entry routine at &16874 is never called, and the checks for state 2 are dead code. |
+| State | Meaning                                                                                                                                     |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | Title and attract screens. Escape quits to the desktop.                                                                                     |
+| 1     | Playing. Escape sets the lives to 0 and kills the ship.                                                                                     |
+| 2     | High-score name entry. Nothing sets this state: the name-entry routine at &16874 is never called, and the checks for state 2 are dead code. |
 
 In state 1 (`play_state`, &85C4), when the lists `ws.rocks` and `ws.enemies`
 are empty and `ws.countdown` has run out, the next level starts. `ws.level`
@@ -259,30 +259,30 @@ name table (`DSym_Vol`, `DSym_PlaySingle` and so on).
 
 ### Routines
 
-| Address | Name | What it does |
-|---------|------|--------------|
-| &825C   | start | Start-up: screen mode, joystick probe, relocation, CPU test, music. |
-| &8444   | main_loop | The frame loop. |
-| &85C4   | play_state | Game state 1: level change. |
-| &8710   | player_dead_check | Lives and game over. |
-| &91C8   | player_input | Controls to turn rates; thrust, fire and special. |
-| &9D74   | special_launch | Launches object 6 from the ship. |
-| &16484  | options_menu | The title screen variations menu. |
-| &16964  | frame_end | Bank swap, frame timing and Escape. |
-| &16A2C  | quit | Return to the desktop. |
-| &49E9C  | dsym_call | Calls the music player's SWI handler. |
-| &16A54  | text_plot | Draws a string with a mask, from the font at ws+&65EC. |
-| &16B70  | text_shadow | Draws only the mask of a string: a silhouette. |
-| &16C54  | block12_copy | Copies a 12 × 12 block without a mask. |
-| &16CD4  | sprite12_nomask | Draws a 12 × 12 masked-format sprite without its mask. |
-| &16D6C  | sprite12_masked | Draws a 12 × 12 sprite with its mask. |
-| &16F58  | clear_rect12 | Clears a rectangle 12 rows high. |
-| &17150  | object_transform | Rotates and projects a 3D object; culls back faces and builds the face list. |
-| &17448  | rle_plot | Draws run-length data. |
-| &17478  | rect_copy | Copies a rectangle without a mask. |
-| &174D8  | rect_copy_masked | Copies a rectangle with a mask. |
-| &17554  | joystick_probe | Looks for the &33A0000 joystick. |
-| &176D8  | joystick_read | Reads the &33A0000 joystick. |
+| Address | Name              | What it does                                                                 |
+| ------- | ----------------- | ---------------------------------------------------------------------------- |
+| &825C   | start             | Start-up: screen mode, joystick probe, relocation, CPU test, music.          |
+| &8444   | main_loop         | The frame loop.                                                              |
+| &85C4   | play_state        | Game state 1: level change.                                                  |
+| &8710   | player_dead_check | Lives and game over.                                                         |
+| &91C8   | player_input      | Controls to turn rates; thrust, fire and special.                            |
+| &9D74   | special_launch    | Launches object 6 from the ship.                                             |
+| &16484  | options_menu      | The title screen variations menu.                                            |
+| &16964  | frame_end         | Bank swap, frame timing and Escape.                                          |
+| &16A2C  | quit              | Return to the desktop.                                                       |
+| &49E9C  | dsym_call         | Calls the music player's SWI handler.                                        |
+| &16A54  | text_plot         | Draws a string with a mask, from the font at ws+&65EC.                       |
+| &16B70  | text_shadow       | Draws only the mask of a string: a silhouette.                               |
+| &16C54  | block12_copy      | Copies a 12 × 12 block without a mask.                                       |
+| &16CD4  | sprite12_nomask   | Draws a 12 × 12 masked-format sprite without its mask.                       |
+| &16D6C  | sprite12_masked   | Draws a 12 × 12 sprite with its mask.                                        |
+| &16F58  | clear_rect12      | Clears a rectangle 12 rows high.                                             |
+| &17150  | object_transform  | Rotates and projects a 3D object; culls back faces and builds the face list. |
+| &17448  | rle_plot          | Draws run-length data.                                                       |
+| &17478  | rect_copy         | Copies a rectangle without a mask.                                           |
+| &174D8  | rect_copy_masked  | Copies a rectangle with a mask.                                              |
+| &17554  | joystick_probe    | Looks for the &33A0000 joystick.                                             |
+| &176D8  | joystick_read     | Reads the &33A0000 joystick.                                                 |
 
 In the drawing routines r9 is the screen address and sp is a source pointer,
 not a stack. A row of mode 13 is &140 bytes.

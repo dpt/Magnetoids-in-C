@@ -4,12 +4,12 @@ How the full game differs from the demo, and how its listing is made.
 
 The full game is in `original/full/!Mgntoids`:
 
-| File       | Size    | What it is |
-|------------|---------|------------|
-| `!Run`     | 58 B    | Obey file. Runs `Loader`, asks for a 648K WimpSlot and runs `MainCode`. |
-| `!Sprites` | 864 B   | Filer icon. |
-| `Loader`   | 219 B   | Utility (&FFC), position independent. |
-| `Maincode` | 621,992 B | Game code and data. Load and execution address &A000. |
+| File       | Size      | What it is                                                              |
+| ---------- | --------- | ----------------------------------------------------------------------- |
+| `!Run`     | 58 B      | Obey file. Runs `Loader`, asks for a 648K WimpSlot and runs `MainCode`. |
+| `!Sprites` | 864 B     | Filer icon.                                                             |
+| `Loader`   | 219 B     | Utility (&FFC), position independent.                                   |
+| `Maincode` | 621,992 B | Game code and data. Load and execution address &A000.                   |
 
 Copy `Maincode` to `full/maincode.bin` and `Loader` to `full/loader.bin`.
 
@@ -44,18 +44,19 @@ Differences found so far:
   their behaviour (most of it already in the demo's code) and the
   texts:
 
-  | Type | Strength | Points | First level | What it is |
-  |------|----------|--------|-------------|------------|
-  | 0, 1, 2 | 20, 30, 20 | 70, 150, 70 | 1, 4, - | fighters, as in the demo (2 is never spawned) |
-  | 3 | 45 | 170 | 8 | probably the sniper: keeps its distance and fires |
-  | 4 | &1001E | 4500 | 14 | probably the space station: arrives 32768 away with its four type 5 escorts; each escort destroyed takes &4000, so it can only die once all four are gone |
-  | 5 | 300 | 250 | 14 | probably the moid guns: the station's escorts |
-  | 6 | 1000 | 5000 | 7 | the magnetoid: lays rocks |
-  | 7 | 300 | 1000 | 11 | launches a type 8 every 130 frames |
-  | 8 | 20 | 70 | - | the fighter that type 7 launches |
+  | Type    | Strength   | Points      | First level | What it is                                                                                                                                                |
+  | ------- | ---------- | ----------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | 0, 1, 2 | 20, 30, 20 | 70, 150, 70 | 1, 4, -     | fighters, as in the demo (2 is never spawned)                                                                                                             |
+  | 3       | 45         | 170         | 8           | probably the sniper: keeps its distance and fires                                                                                                         |
+  | 4       | &1001E     | 4500        | 14          | probably the space station: arrives 32768 away with its four type 5 escorts; each escort destroyed takes &4000, so it can only die once all four are gone |
+  | 5       | 300        | 250         | 14          | probably the moid guns: the station's escorts                                                                                                             |
+  | 6       | 1000       | 5000        | 7           | the magnetoid: lays rocks                                                                                                                                 |
+  | 7       | 300        | 1000        | 11          | launches a type 8 every 130 frames                                                                                                                        |
+  | 8       | 20         | 70          | -           | the fighter that type 7 launches                                                                                                                          |
 
   Levels 7 and 16 hold only a magnetoid and levels 14 and 18 only a
   station; these are the levels with their own music.
+
 - **67 objects** instead of 28. New are types &32 and &33, four of type
   3, four of type 5 (the escorts of type 4), type 7, four of type 8, more
   rocks and a type &18 cluster.

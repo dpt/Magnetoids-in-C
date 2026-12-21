@@ -7,15 +7,15 @@ The full game differs as `full-game.md` describes.
 
 The demo is the application `!MGNTOIDS`. It contains these files:
 
-| File        | Size    | What it is |
-|-------------|---------|------------|
-| `!Run`      | 187 B   | Obey file. Loads MemAlloc, sets the system areas (RMA, fonts, sprites, RAMFS and system) to zero, kills MemAlloc, asks for a 513K WimpSlot and runs `LoadCode`. |
-| `!Help`     | 4 KB    | Instructions, controls and credits. |
-| `!Sprites`  | 864 B   | Filer icon. |
-| `MemAlloc`  | 2.6 KB  | Relocatable module (MemAlloc util 0.11, 6 Dec 1988). It gives the `*RMASize`, `*FontSize` and similar commands that `!Run` uses. |
-| `LoadCode`  | 604 B   | Absolute loader, run at &8000. |
-| `Logodump`  | 9.7 KB  | Title logo, loaded straight into screen memory. |
-| `Proggy`    | 512 KB  | Game code and data, run at &825C. |
+| File       | Size   | What it is                                                                                                                                                      |
+| ---------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `!Run`     | 187 B  | Obey file. Loads MemAlloc, sets the system areas (RMA, fonts, sprites, RAMFS and system) to zero, kills MemAlloc, asks for a 513K WimpSlot and runs `LoadCode`. |
+| `!Help`    | 4 KB   | Instructions, controls and credits.                                                                                                                             |
+| `!Sprites` | 864 B  | Filer icon.                                                                                                                                                     |
+| `MemAlloc` | 2.6 KB | Relocatable module (MemAlloc util 0.11, 6 Dec 1988). It gives the `*RMASize`, `*FontSize` and similar commands that `!Run` uses.                                |
+| `LoadCode` | 604 B  | Absolute loader, run at &8000.                                                                                                                                  |
+| `Logodump` | 9.7 KB | Title logo, loaded straight into screen memory.                                                                                                                 |
+| `Proggy`   | 512 KB | Game code and data, run at &825C.                                                                                                                               |
 
 The tools expect copies of `Proggy` and `LoadCode` as `proggy.bin` and
 `loadcode.bin` in the repository root. The full game's files are in
@@ -27,28 +27,28 @@ The traced disassembly (`proggy.s`) confirms these code ranges. The tracer
 finds 89,924 bytes of code: 62,620 bytes of game code and 27,304 bytes of
 music player code.
 
-| Address range   | Contents |
-|-----------------|----------|
-| &825C – &176D4  | Game code. The entry point is &825C. |
+| Address range   | Contents                                                                                          |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| &825C – &176D4  | Game code. The entry point is &825C.                                                              |
 | &176D4 – &49E70 | Data: the game's workspace (r12 = &17704), with its texts, pictures and maths tables (see below). |
-| &49E70 – &5353C | The embedded music player module and its tables (see below). |
-| &5353C – end    | Data: the player's workspace, then the music and samples. |
+| &49E70 – &5353C | The embedded music player module and its tables (see below).                                      |
+| &5353C – end    | Data: the player's workspace, then the music and samples.                                         |
 
 ### The game's data
 
 The game addresses all of its data from r12 = &17704. `names.txt` names
 each field (`ws` lines, offsets from r12). In order:
 
-| Offset from r12   | Contents |
-|-------------------|----------|
-| &0 – &2A0         | Variables: game state, controls, score, camera and view. |
-| &2A4 – &CC0       | Object lists (`objects`, `enemies`, `rocks`, `debris`, `active`), the camera ring and the spawn table. |
-| &CC8 – &1CF0      | Sprite offsets and the shades of the 28 face colours. |
-| &1CF0 – &4FC0     | The face store for the depth sort, the stars and the dust. |
-| &4FC0 – &57C0     | The music player's stack. |
-| &57C0 – &5C8C     | Texts, each line &FF-terminated. |
-| &5C8C – &12650    | Sprites, the font, icons and pictures (HUD, title, menu). |
-| &1275C – &32768   | Maths tables: sine, arcsine, reciprocal and square root, in the game's packed floats. |
+| Offset from r12 | Contents                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------ |
+| &0 – &2A0       | Variables: game state, controls, score, camera and view.                                               |
+| &2A4 – &CC0     | Object lists (`objects`, `enemies`, `rocks`, `debris`, `active`), the camera ring and the spawn table. |
+| &CC8 – &1CF0    | Sprite offsets and the shades of the 28 face colours.                                                  |
+| &1CF0 – &4FC0   | The face store for the depth sort, the stars and the dust.                                             |
+| &4FC0 – &57C0   | The music player's stack.                                                                              |
+| &57C0 – &5C8C   | Texts, each line &FF-terminated.                                                                       |
+| &5C8C – &12650  | Sprites, the font, icons and pictures (HUD, title, menu).                                              |
+| &1275C – &32768 | Maths tables: sine, arcsine, reciprocal and square root, in the game's packed floats.                  |
 
 The spawn table holds waves for levels 1 to 3 only. The code allows 20
 levels, but the demo's time limit (&640 to &A3F frames) ends play before
@@ -75,13 +75,13 @@ first. `rect_copy` copies plain rows (width x height bytes).
 row (2 x width x height bytes) and stores (screen BIC mask) OR data. The
 width is always a multiple of 4.
 
-| Picture | Format | Size |
-|---------|--------|------|
-| `hud_top`, `hud_top_left`, `hud_left`, `hud_top_right`, `hud_bottom` | plain | 152 x 29, 84 x 15, 12 x 19, 12 x 45, 64 x 4 |
-| `hud_gauge_l`, `hud_gauge_r` | masked | 32 x 27, 28 x 27 |
-| `game_over_picture`, `level_picture` | masked | 108 x 12, 60 x 12 |
-| `acorn_picture`, `rtfm_picture`, `keys_picture`, `mouse_picture` | masked | 16 x 16 (keys 32 x 16) |
-| `title_logo`, `title_band`, `title_ship` | masked, plain, masked | 88 x 46, 92 x 40, 64 x 46 |
+| Picture                                                              | Format                | Size                                        |
+| -------------------------------------------------------------------- | --------------------- | ------------------------------------------- |
+| `hud_top`, `hud_top_left`, `hud_left`, `hud_top_right`, `hud_bottom` | plain                 | 152 x 29, 84 x 15, 12 x 19, 12 x 45, 64 x 4 |
+| `hud_gauge_l`, `hud_gauge_r`                                         | masked                | 32 x 27, 28 x 27                            |
+| `game_over_picture`, `level_picture`                                 | masked                | 108 x 12, 60 x 12                           |
+| `acorn_picture`, `rtfm_picture`, `keys_picture`, `mouse_picture`     | masked                | 16 x 16 (keys 32 x 16)                      |
+| `title_logo`, `title_band`, `title_ship`                             | masked, plain, masked | 88 x 46, 92 x 40, 64 x 46                   |
 
 **Sprites.** 12 x 12 pixels, &120 bytes: each row is (data, mask) x 3
 words, drawn as for masked pictures. The digits, the radar icons and the
