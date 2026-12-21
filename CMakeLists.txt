@@ -1,9 +1,19 @@
+# CMakeLists.txt
+#
+# Magnetoids in C: the engine, an SDL3 host and the tests.
+#
+#   cmake -B build && cmake --build build && ctest --test-dir build
+#
+# vim: sw=2 ts=8 et
+
 cmake_minimum_required(VERSION 3.20)
-project(Magnetoids C)
+project(Magnetoids VERSION 0.1.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+
+find_library(MATH_LIBRARY m)
 
 if(MSVC)
   add_compile_options(/W4)
@@ -49,8 +59,8 @@ add_test(NAME FloatTest COMMAND FloatTest)
 # are skipped without them.
 add_executable(SoundTest tests/SoundTest.c)
 target_link_libraries(SoundTest PRIVATE MagnetoidsLib)
-if(NOT MSVC)
-  target_link_libraries(SoundTest PRIVATE m)
+if(MATH_LIBRARY)
+  target_link_libraries(SoundTest PRIVATE ${MATH_LIBRARY})
 endif()
 add_test(NAME SoundTest
          COMMAND SoundTest ${CMAKE_SOURCE_DIR}/proggy.bin)
