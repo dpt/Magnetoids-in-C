@@ -3,11 +3,12 @@ project(Magnetoids C)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
 
 if(MSVC)
   add_compile_options(/W4)
 else()
-  add_compile_options(-Wall -Wextra)
+  add_compile_options(-Wall -Wextra -pedantic -fwrapv -fno-common)
   add_compile_options($<$<CONFIG:Debug>:-fsanitize=address,undefined>)
   add_link_options($<$<CONFIG:Debug>:-fsanitize=address,undefined>)
 endif()

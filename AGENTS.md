@@ -16,7 +16,7 @@ Reverse engineering of the Acorn Archimedes game Magnetoids (Oregan Developments
 
 The style follows DPTLib (`../DPTLib`).
 
-- C99, `-Wall -Wextra`. Allman brace style, 2-space indentation, no tabs, 80 columns (see `.clang-format`/`.editorconfig` — clang-format is the formatter of record, but the user runs it; never run clang-format yourself — hand-format edits).
+- C99, `-Wall -Wextra -pedantic -fwrapv`. Allman brace style, 2-space indentation, no tabs, 80 columns (see `.clang-format`/`.editorconfig` — clang-format is the formatter of record, but the user runs it; never run clang-format yourself — hand-format edits).
 - Declare variables at the top of each scope (pre-C99 style, even though the standard is C99), ordered by first use.
 - File header comment format: a `/** Name.c ... */` block naming the file and the project "Magnetoids in C", as in the existing files.
 - Section breaks within files use `/* ----- ... ----- */` rule comments.
