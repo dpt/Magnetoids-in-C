@@ -76,6 +76,8 @@ Multi-config generators such as Visual Studio place the executable under
 ./build/magnetoids path/to/!Mgntoids/Maincode  # the full game
 ```
 
+Add `--mute` before the path to play without sound.
+
 With Visual Studio, build and run it from Command Prompt using the
 selected configuration directory (here, `Debug`):
 

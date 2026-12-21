@@ -6,8 +6,8 @@
  * The SDL3 host: a window for the display, the keyboard and mouse for
  * INKEY, and a 50 Hz clock for the vertical sync.
  *
- * Usage: magnetoids path/to/Proggy (the demo) or path/to/Maincode (the full
- * game)
+ * Usage: magnetoids [--mute] path/to/Proggy (the demo) or path/to/Maincode
+ * (the full game)
  *
  * The original game was written by Frank Föhl, with music by Thomas Mohr,
  * and published by Oregan Developments in 1994.
@@ -136,9 +136,9 @@ keymap[] =
 
 static int key_pressed(void *opaque, int key)
 {
-  const bool       *keys;
+  const bool          *keys;
   SDL_MouseButtonFlags buttons;
-  size_t            i;
+  size_t               i;
 
   (void) opaque;
 
@@ -199,14 +199,14 @@ static int read_key(void *opaque)
  * tick. */
 static void vsync(void *opaque)
 {
-  host_t    *host;
-  SDL_Event  event;
-  const u8  *display;
-  void      *pixels;
-  int        pitch;
-  int        x;
-  int        y;
-  Uint64     now;
+  host_t   *host;
+  SDL_Event event;
+  const u8 *display;
+  void     *pixels;
+  int       pitch;
+  int       x;
+  int       y;
+  Uint64    now;
 
   host = opaque;
 
@@ -262,8 +262,10 @@ static void mouse_motion(void *opaque, int *dx, int *dy)
 }
 
 /** Queue the game's sound. SDL converts it to the device's rate. */
-static void sound_play(void *opaque, const s16 *samples, int frames,
-                       int rate_hz)
+static void sound_play(void      *opaque,
+                       const s16 *samples,
+                       int        frames,
+                       int        rate_hz)
 {
   host_t       *host;
   SDL_AudioSpec spec;
@@ -292,16 +294,22 @@ static int sound_queued(void *opaque)
 
 int main(int argc, char *argv[])
 {
+  int               mute;
+  const char       *path;
   host_t            host;
   magnetoids_host_t services;
   int               rc;
   SDL_AudioSpec     spec;
 
-  if (argc != 2)
+  mute = argc == 3 && SDL_strcmp(argv[1], "--mute") == 0;
+  if (argc != 2 + mute)
   {
-    fprintf(stderr, "Usage: %s path/to/Proggy or path/to/Maincode\n", argv[0]);
+    fprintf(stderr,
+            "Usage: %s [--mute] path/to/Proggy or path/to/Maincode\n",
+            argv[0]);
     return 1;
   }
+  path = argv[1 + mute];
 
   SDL_zero(host);
   rc = 1;
@@ -349,11 +357,11 @@ int main(int argc, char *argv[])
   services.sound_play   = NULL;
   services.sound_queued = NULL;
 
-  /* Sound is optional: without a device the game plays silent. */
+  /* Sound is optional: muted or without a device the game plays silent. */
   spec.format   = SDL_AUDIO_S16;
   spec.channels = 2;
   spec.freq     = 41667; /* the title's rate; the game changes it */
-  if (SDL_InitSubSystem(SDL_INIT_AUDIO))
+  if (!mute && SDL_InitSubSystem(SDL_INIT_AUDIO))
     host.audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
                                            &spec,
                                            NULL,
@@ -365,7 +373,7 @@ int main(int argc, char *argv[])
     services.sound_queued = sound_queued;
     SDL_ResumeAudioStreamDevice(host.audio);
   }
-  else
+  else if (!mute)
   {
     fprintf(stderr, "No sound: %s\n", SDL_GetError());
   }
@@ -373,7 +381,7 @@ int main(int argc, char *argv[])
   /* The game steers by mouse motion, so capture the mouse. */
   SDL_SetWindowRelativeMouseMode(host.window, true);
 
-  host.game = magnetoids_create(argv[1], &services);
+  host.game = magnetoids_create(path, &services);
   if (host.game == NULL)
     goto exit;
 
