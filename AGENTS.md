@@ -27,7 +27,7 @@ The style follows DPTLib (`../DPTLib`).
 
 ## Documentation
 
-British English, no Oxford commas. Keep the README short; reverse-engineering detail belongs in `docs/`. Never commit original game data or anything generated from it (`.bin`, `.s`, decompiler output, PNG, MIDI).
+British English, no Oxford commas. Keep the README short; reverse-engineering detail belongs in `docs/`. Never commit original game data or anything generated from it (`.bin`, `.s`, decompiler output, PNG, MIDI). The one exception is the README's screenshots in `docs/images/`.
 
 ## Commit messages
 

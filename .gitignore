@@ -15,6 +15,7 @@ ghidra/untraced.txt
 __pycache__/
 *.mid
 *.png
+!docs/images/*.png
 build/
 full/*.s
 full/align.txt

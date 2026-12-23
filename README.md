@@ -8,6 +8,13 @@ portable C99. A small SDL3 host runs it on modern machines. The code and
 game design are by Frank Föhl, the music by Thomas "Avatar" Mohr and some
 of the graphics by David Flynn.
 
+| | |
+| --- | --- |
+| ![The title screen, with the logo and credits](docs/images/title.png) | ![The variations menu, with the choice of ship](docs/images/menu.png) |
+| ![The ship from behind, with an asteroid ahead](docs/images/asteroid.png) | ![The ship banking past a large asteroid](docs/images/banking.png) |
+
+_The full game running in the port._
+
 The project has two goals:
 
 1. **Teach.** Every routine of the original is disassembled, named and
@@ -143,5 +150,5 @@ the demo and the full game with sound.
 
 The reverse engineering, documentation and port are under the MIT
 licence. See `LICENSE`. The licence does not cover the original
-Magnetoids game or anything made from it. Those files are not in this
-repository.
+Magnetoids game or anything made from it, including the screenshots above.
+Apart from the screenshots, none of that is in this repository.
