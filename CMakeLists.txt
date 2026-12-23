@@ -81,6 +81,8 @@ target_include_directories(PlayTest PRIVATE libraries/Magnetoids/Engine)
 target_link_libraries(PlayTest PRIVATE MagnetoidsLib)
 add_test(NAME PlayTest
          COMMAND PlayTest ${CMAKE_SOURCE_DIR}/full/maincode.bin)
+add_test(NAME PlayTestLevel
+         COMMAND PlayTest ${CMAKE_SOURCE_DIR}/full/maincode.bin 2)
 
 # The full game's cheat, level skip, fighters and drone, headless. It needs
 # full/maincode.bin, and is skipped without it.
@@ -89,5 +91,5 @@ target_include_directories(DroneTest PRIVATE libraries/Magnetoids/Engine)
 target_link_libraries(DroneTest PRIVATE MagnetoidsLib)
 add_test(NAME DroneTest
          COMMAND DroneTest ${CMAKE_SOURCE_DIR}/full/maincode.bin)
-set_tests_properties(SoundTest SoundTestFull PlayTest DroneTest
+set_tests_properties(SoundTest SoundTestFull PlayTest PlayTestLevel DroneTest
                      PROPERTIES SKIP_RETURN_CODE 77)

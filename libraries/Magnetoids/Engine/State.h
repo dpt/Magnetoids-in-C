@@ -112,6 +112,9 @@ struct magstate
    * each section is a function, so it lives here.
    */
   u32 object;
+
+  /** The level that a new game starts on, from 0. */
+  u32 start_level;
 };
 
 /** The workspace address (r12 in the original). */

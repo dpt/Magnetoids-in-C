@@ -124,3 +124,14 @@ int magnetoids_cheat(magstate_t *state)
   str_ws(cheat, 1);
   return 1;
 }
+
+int magnetoids_start_level(magstate_t *state, long level)
+{
+  /* The demo holds the spawn lists of three levels only. The full game's
+   * levels repeat, and their numbers have room for three digits. */
+  if (level < 1 || level > (FULL ? 999 : 3))
+    return 0;
+
+  state->start_level = (u32) level - 1;
+  return 1;
+}

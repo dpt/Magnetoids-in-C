@@ -107,6 +107,18 @@ void magnetoids_destroy(magstate_t *state);
 int magnetoids_cheat(magstate_t *state);
 
 /**
+ * Set the level that each new game starts on. Call it before
+ * magnetoids_run. Without it, games start on level 1.
+ *
+ * \param[in] state The game.
+ * \param[in] level The level as the game shows it: 1 to 3 for the demo, or
+ *                  1 to 999 for the full game, whose levels repeat after 20.
+ *
+ * \return 1 if the level is set, or 0 if it is out of range.
+ */
+int magnetoids_start_level(magstate_t *state, long level);
+
+/**
  * Run the game until the player quits (Escape on the title screen).
  *
  * \param[in] state The game.

@@ -6,8 +6,8 @@
  * The SDL3 host: a window for the display, the keyboard and mouse for
  * INKEY, and a 50 Hz clock for the vertical sync.
  *
- * Usage: magnetoids [--mute] [--cheat] path/to/Proggy (the demo) or
- * path/to/Maincode (the full game)
+ * Usage: magnetoids [--mute] [--cheat] [--level N] path/to/Proggy (the
+ * demo) or path/to/Maincode (the full game)
  *
  * The original game was written by Frank Föhl, with music by Thomas Mohr,
  * and published by Oregan Developments in 1994.
@@ -324,7 +324,9 @@ int main(int argc, char *argv[])
 {
   int               mute;
   int               cheat;
+  long              level;
   int               i;
+  char             *end;
   const char       *path;
   host_t            host;
   magnetoids_host_t services;
@@ -333,20 +335,34 @@ int main(int argc, char *argv[])
 
   mute  = 0;
   cheat = 0;
+  level = 1;
   for (i = 1; i < argc - 1; i++)
   {
     if (SDL_strcmp(argv[i], "--mute") == 0)
+    {
       mute = 1;
+    }
     else if (SDL_strcmp(argv[i], "--cheat") == 0)
+    {
       cheat = 1;
+    }
+    else if (SDL_strcmp(argv[i], "--level") == 0 && i + 1 < argc - 1)
+    {
+      level = SDL_strtol(argv[i + 1], &end, 10);
+      if (end == argv[i + 1] || *end != '\0')
+        break;
+      i++;
+    }
     else
+    {
       break;
+    }
   }
   if (i != argc - 1 || SDL_strncmp(argv[i], "--", 2) == 0)
   {
     fprintf(stderr,
-            "Usage: %s [--mute] [--cheat] path/to/Proggy or "
-            "path/to/Maincode\n",
+            "Usage: %s [--mute] [--cheat] [--level N] path/to/Proggy "
+            "or path/to/Maincode\n",
             argv[0]);
     return 1;
   }
@@ -424,6 +440,13 @@ int main(int argc, char *argv[])
     goto exit;
   if (cheat && !magnetoids_cheat(host.game))
     fprintf(stderr, "No cheat: the demo does not have one\n");
+  if (!magnetoids_start_level(host.game, level))
+  {
+    fprintf(stderr,
+            "Bad level %ld: the demo has 1 to 3, the full game 1 to 999\n",
+            level);
+    goto exit;
+  }
 
   host.next_vsync = SDL_GetTicksNS();
   if (setjmp(host.quit) == 0)

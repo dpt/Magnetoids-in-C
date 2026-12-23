@@ -9,7 +9,7 @@
  * that the name typed is written into the table and that the game goes
  * back to the title.
  *
- * Usage: PlayTest path/to/Maincode
+ * Usage: PlayTest path/to/Maincode [start level]
  *
  * The test needs the user's own unchanged Maincode. Without it, or given
  * the demo's Proggy, the test returns 77, which CTest takes as "skipped".
@@ -21,6 +21,7 @@
 
 #include <setjmp.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "C99/Types.h"
@@ -124,7 +125,9 @@ static void vsync(void *opaque)
 
   case phase_ESCAPE:
     if (game_state == 2)
+    {
       next_phase(test, phase_NAME);
+    }
     else if (game_state == 0)
     {
       printf("FAIL: back to the title without name entry\n");
@@ -195,17 +198,19 @@ static void mouse_motion(void *opaque, int *dx, int *dy)
 
 int main(int argc, char *argv[])
 {
-  static test_t      test;
-  magnetoids_host_t  services;
-  magstate_t        *state;
-  int                failed;
-  const u8          *row;
+  static test_t     test;
+  long              level;
+  magnetoids_host_t services;
+  magstate_t       *state;
+  int               failed;
+  const u8         *row;
 
-  if (argc != 2)
+  if (argc < 2)
   {
     printf("PlayTest: no Maincode given: skipped\n");
     return SKIP;
   }
+  level = argc > 2 ? strtol(argv[2], NULL, 10) : 1;
 
   services.opaque       = &test;
   services.vsync        = vsync;
@@ -225,21 +230,30 @@ int main(int argc, char *argv[])
     return SKIP;
   }
   test.state = state;
+  if (magnetoids_start_level(state, 0) ||
+      magnetoids_start_level(state, 1000) ||
+      !magnetoids_start_level(state, level))
+  {
+    printf("FAIL: want start levels 1 to 999 only\n");
+    magnetoids_destroy(state);
+    return 1;
+  }
   if (setjmp(test.quit) == 0)
     magnetoids_run(state);
 
   failed = test.phase != phase_DONE;
   if (!failed)
   {
-    /* A new game starts with lives 2 on level 0 (shown as 1). Flying with
-     * fire held must not lose a life in FLY_VSYNCS, and must hit
-     * something. */
-    if (test.lives_flying != 2 || test.level_flying != 0 ||
-        test.score_flying == 0)
+    /* A new game starts with lives 2 on the start level (level 0 is shown
+     * as 1). Flying with fire held must not lose a life in FLY_VSYNCS. On
+     * level 1 it must also hit something; on others it may not. */
+    if (test.lives_flying != 2 || test.level_flying != (u32) level - 1 ||
+        (level == 1 && test.score_flying == 0))
     {
-      printf("FAIL: lives %d, level %u and score %u while flying, want 2, 0 "
-             "and more than 0\n", test.lives_flying,
-             (unsigned) test.level_flying, (unsigned) test.score_flying);
+      printf("FAIL: lives %d, level %u and score %u while flying, want 2, "
+             "%ld and, on level 1, more than 0\n", test.lives_flying,
+             (unsigned) test.level_flying, (unsigned) test.score_flying,
+             level - 1);
       failed = 1;
     }
 

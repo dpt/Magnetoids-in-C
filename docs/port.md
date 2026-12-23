@@ -160,6 +160,11 @@ does not do what the original does. This list gathers them by kind.
 - Loads that the original makes and does not use are left out, as are
   compares whose result nothing reads (`Main.c`).
 
+**Options.** These change nothing unless the host asks for them.
+
+- A new game can start on a level other than the first (`Main.c`,
+  `play_start`).
+
 **Safety.** The port does not write where the original would.
 
 - With no free object, the piece makers make no piece. The original

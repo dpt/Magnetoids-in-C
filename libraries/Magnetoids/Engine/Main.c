@@ -5886,6 +5886,9 @@ static void object_transform(magstate_t *state, u32 sp)
  * Conv: the original calls DSym_Vol with r1 left over from the calls
  * before; DSym_Vol reads only r0.
  *
+ * Conv: the original always starts at level 0; here the host can choose
+ * the level (start_level, 0 unless set).
+ *
  * \param[in] state  The game.
  * \param[in] r8_obj The ship, objects[0]. (was r8)
  */
@@ -5901,7 +5904,7 @@ static void play_start(magstate_t *state, u32 r8_obj)
   dsym_call(state, DSym_Vol, 0x28, 0, 0);
 
   str_ws(game_state, 1);
-  str_ws(level, 0xFFFFFFFFu);
+  str_ws(level, state->start_level - 1);
   str_ws(message_time, 0xFFFFFFFFu);
   str_ws(wave_pos, 0x10);
   str_ws(spawn_timer, 0x32);

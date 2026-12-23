@@ -8,8 +8,6 @@ portable C99. A small SDL3 host runs it on modern machines. The code and
 game design are by Frank Föhl, the music by Thomas "Avatar" Mohr and some
 of the graphics by David Flynn.
 
-| | |
-| --- | --- |
 | ![The title screen, with the logo and credits](docs/images/title.png) | ![The variations menu, with the choice of ship](docs/images/menu.png) |
 | ![The ship from behind, with an asteroid ahead](docs/images/asteroid.png) | ![The ship banking past a large asteroid](docs/images/banking.png) |
 
@@ -85,7 +83,9 @@ Multi-config generators such as Visual Studio place the executable under
 
 Add `--mute` before the path to play without sound. Add `--cheat` to turn
 on the full game's own cheat without typing its code: during play, Page Up
-skips to the next level and Page Down goes back one.
+skips to the next level and Page Down goes back one. Add `--level N` to
+start each game on level N: 1 to 3 in the demo, 1 to 999 in the full game
+(the levels repeat after 20).
 
 With Visual Studio, build and run it from Command Prompt using the
 selected configuration directory (here, `Debug`):
