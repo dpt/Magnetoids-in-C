@@ -76,7 +76,9 @@ Multi-config generators such as Visual Studio place the executable under
 ./build/magnetoids path/to/!Mgntoids/Maincode  # the full game
 ```
 
-Add `--mute` before the path to play without sound.
+Add `--mute` before the path to play without sound. Add `--cheat` to turn
+on the full game's own cheat without typing its code: during play, Page Up
+skips to the next level and Page Down goes back one.
 
 With Visual Studio, build and run it from Command Prompt using the
 selected configuration directory (here, `Debug`):

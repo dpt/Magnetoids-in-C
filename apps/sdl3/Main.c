@@ -6,8 +6,8 @@
  * The SDL3 host: a window for the display, the keyboard and mouse for
  * INKEY, and a 50 Hz clock for the vertical sync.
  *
- * Usage: magnetoids [--mute] path/to/Proggy (the demo) or path/to/Maincode
- * (the full game)
+ * Usage: magnetoids [--mute] [--cheat] path/to/Proggy (the demo) or
+ * path/to/Maincode (the full game)
  *
  * The original game was written by Frank Föhl, with music by Thomas Mohr,
  * and published by Oregan Developments in 1994.
@@ -55,7 +55,8 @@ host_t;
  * RISC OS internal key numbers and the SDL keys for them.
  *
  * The game tests the keys in its control sets, the cursor keys, Space,
- * Return, Shift, F1 and Escape. Mouse buttons 9 to 11 are handled apart.
+ * Return, Shift, F1, Escape, Page Up and Page Down. Mouse buttons 9 to 11
+ * are handled apart.
  */
 static const struct
 {
@@ -99,6 +100,7 @@ keymap[] =
   { 55, SDL_SCANCODE_P },
   { 56, SDL_SCANCODE_LEFTBRACKET },
   { 57, SDL_SCANCODE_UP },
+  { 63, SDL_SCANCODE_PAGEUP },
   { 65, SDL_SCANCODE_A },
   { 66, SDL_SCANCODE_X },
   { 67, SDL_SCANCODE_F },
@@ -106,6 +108,7 @@ keymap[] =
   { 69, SDL_SCANCODE_J },
   { 70, SDL_SCANCODE_K },
   { 73, SDL_SCANCODE_RETURN },
+  { 78, SDL_SCANCODE_PAGEDOWN },
   { 79, SDL_SCANCODE_APOSTROPHE }, // ' is taken to be 79: see docs/code.md
   { 81, SDL_SCANCODE_S },
   { 82, SDL_SCANCODE_C },
@@ -320,21 +323,34 @@ static int sound_queued(void *opaque)
 int main(int argc, char *argv[])
 {
   int               mute;
+  int               cheat;
+  int               i;
   const char       *path;
   host_t            host;
   magnetoids_host_t services;
   int               rc;
   SDL_AudioSpec     spec;
 
-  mute = argc == 3 && SDL_strcmp(argv[1], "--mute") == 0;
-  if (argc != 2 + mute)
+  mute  = 0;
+  cheat = 0;
+  for (i = 1; i < argc - 1; i++)
+  {
+    if (SDL_strcmp(argv[i], "--mute") == 0)
+      mute = 1;
+    else if (SDL_strcmp(argv[i], "--cheat") == 0)
+      cheat = 1;
+    else
+      break;
+  }
+  if (i != argc - 1 || SDL_strncmp(argv[i], "--", 2) == 0)
   {
     fprintf(stderr,
-            "Usage: %s [--mute] path/to/Proggy or path/to/Maincode\n",
+            "Usage: %s [--mute] [--cheat] path/to/Proggy or "
+            "path/to/Maincode\n",
             argv[0]);
     return 1;
   }
-  path = argv[1 + mute];
+  path = argv[i];
 
   SDL_zero(host);
   rc = 1;
@@ -406,6 +422,8 @@ int main(int argc, char *argv[])
   host.game = magnetoids_create(path, &services);
   if (host.game == NULL)
     goto exit;
+  if (cheat && !magnetoids_cheat(host.game))
+    fprintf(stderr, "No cheat: the demo does not have one\n");
 
   host.next_vsync = SDL_GetTicksNS();
   if (setjmp(host.quit) == 0)

@@ -96,6 +96,17 @@ magstate_t *magnetoids_create(const char              *proggy,
 void magnetoids_destroy(magstate_t *state);
 
 /**
+ * Turn on the full game's own cheat, as if its code had been typed on the
+ * title screen: during play, Page Up and Page Down change the level. Call
+ * it before magnetoids_run.
+ *
+ * \param[in] state The game.
+ *
+ * \return 1 if the cheat is on, or 0 for the demo, which has no cheat.
+ */
+int magnetoids_cheat(magstate_t *state);
+
+/**
  * Run the game until the player quits (Escape on the title screen).
  *
  * \param[in] state The game.

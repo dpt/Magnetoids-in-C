@@ -18,6 +18,7 @@
 
 #include "Magnetoids/Magnetoids.h"
 
+#include "Memory.h"
 #include "State.h"
 
 /* ----------------------------------------------------------------------- */
@@ -113,4 +114,13 @@ failure:
 void magnetoids_destroy(magstate_t *state)
 {
   free(state);
+}
+
+int magnetoids_cheat(magstate_t *state)
+{
+  if (!FULL)
+    return 0;
+
+  str_ws(cheat, 1);
+  return 1;
 }
