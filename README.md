@@ -74,6 +74,23 @@ Multi-config generators such as Visual Studio place the executable under
 `build/<Config>`, and CTest needs the configuration:
 `ctest --test-dir build -C Debug`.
 
+### For the web
+
+With [Emscripten](https://emscripten.org/) installed:
+
+```sh
+emcmake cmake -B build/web -DCMAKE_BUILD_TYPE=Release
+cmake --build build/web
+ctest --test-dir build/web
+python3 -m http.server -d build/web
+```
+
+Then open <http://localhost:8000/magnetoids.html> and choose your own
+`Proggy` or `Maincode`. The file stays in the browser. The first build
+downloads SDL3 and builds it. To host the game, copy `magnetoids.html`,
+`magnetoids.js` and `magnetoids.wasm`: any web server will do. The tests
+run in Node.
+
 ## Running
 
 ```sh

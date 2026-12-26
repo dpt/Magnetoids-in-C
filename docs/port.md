@@ -16,6 +16,7 @@ The port follows the layout and conventions of the author's
 | `libraries/Magnetoids/Engine/Float.h`                    | The software floating point (one function for each inlined macro) and ARM shift semantics.                                                                                                                                                                                                                                                                         |
 | `libraries/Magnetoids/Engine/Workspace.h`, `Workspace.c` | The workspace field offsets of each game, made by `tools/ws2h.py`.                                                                                                                                                                                                                                                                                                 |
 | `apps/sdl3/Main.c`                                       | The SDL3 host.                                                                                                                                                                                                                                                                                                                                                     |
+| `apps/sdl3/shell.html`                                   | The web page for the Emscripten build.                                                                                                                                                                                                                                                                                                                             |
 | `tests/FloatTest.c`                                      | Checks the floating point against hand-worked results. Run `ctest --test-dir build`.                                                                                                                                                                                                                                                                               |
 | `tests/SoundTest.c`                                      | Runs the title screen headless for 8 s of sound and checks the tune's levels, rate and pacing. CTest runs it twice: `SoundTest` with Proggy as `proggy.bin` in the repo root and `SoundTestFull` with Maincode as `full/maincode.bin`. Each is skipped when its file is missing.                                                                                   |
 | `tests/PlayTest.c`                                       | Plays the full game headless: starts a game, flies with fire held, then ends it with a score of 50000 and types a name. Checks the lives, level and score while flying, the new high-score table and the name in it. It needs `full/maincode.bin`; CTest skips it otherwise.                                                                                       |
@@ -32,6 +33,14 @@ drone that follows the ship and the carriers' fighters) runs behind
 checks on the game. In the demo, `ldr_ws(screen)` in the C is
 `LDR rN, [r12, #&144]` in the listing. Screen memory is two mode
 13 banks that end at &2000000, as on RISC OS.
+
+The SDL3 host also builds for the web with Emscripten. The game blocks in
+`vsync`, which a web page must not do, so the build uses Asyncify: each
+wait gives control back to the browser and the game then carries on from
+the same place. There are no threads, so the server needs no special
+headers. `apps/sdl3/shell.html` is the page. It writes the file that the
+user chooses to Emscripten's in-memory file system and passes its path and
+the options to `main`. When the game quits, the page loads again.
 
 Translated so far: `start` (&825C), `main_loop` (&8444), `play_state`
 (&85C4), `player_dead_check` (&8710), `respawn` (&886C), `spawn_wave`

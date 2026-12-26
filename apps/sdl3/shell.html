@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Magnetoids</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 1em;
+      background: #000;
+      color: #aaa;
+      font: 14px/1.5 sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    canvas {
+      image-rendering: pixelated;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    form {
+      display: grid;
+      gap: 0.75em;
+      max-width: 36em;
+    }
+    input[type=number] {
+      width: 4em;
+    }
+    #game {
+      width: 640px;
+    }
+    #status {
+      white-space: pre-wrap;
+    }
+    kbd {
+      color: #ddd;
+      border: 1px solid #555;
+      border-radius: 3px;
+      padding: 0 0.3em;
+    }
+    td, th {
+      padding: 0.1em 1em 0.1em 0;
+      text-align: left;
+    }
+    a {
+      color: #7ab8ff;
+    }
+  </style>
+</head>
+<body>
+  <form id="setup">
+    <h1>Magnetoids</h1>
+    <p>
+      A <a href="https://github.com/dpt/Magnetoids-in-C">C port</a> of the 1994
+      Acorn Archimedes game. No game data is included: choose
+      <code>Proggy</code> from your own copy of the demo or
+      <code>Maincode</code> from the full game. The file stays in your browser.
+    </p>
+    <label>Game file: <input type="file" id="file" required></label>
+    <label>Start level:
+      <input type="number" id="level" value="1" min="1" max="999" required>
+    </label>
+    <label><input type="checkbox" id="mute"> No sound</label>
+    <label><input type="checkbox" id="cheat"> Cheat: Page Up and Page Down
+      change the level (full game only)</label>
+    <button id="play" disabled>Play</button>
+  </form>
+  <p id="status" role="status">Loading...</p>
+  <div id="game" hidden>
+    <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
+    <p>
+      Click the picture to capture the mouse. While it is captured, the first
+      <kbd>Esc</kbd> only lets it go.
+    </p>
+    <table>
+      <tr><th></th><th>Keyboard A</th><th>Keyboard B</th><th>Mouse</th></tr>
+      <tr><th>Turn</th><td><kbd>Z</kbd> <kbd>X</kbd></td>
+        <td><kbd>,</kbd> <kbd>.</kbd></td><td>Left, right</td></tr>
+      <tr><th>Nose up, down</th><td><kbd>/</kbd> <kbd>'</kbd></td>
+        <td><kbd>X</kbd> <kbd>S</kbd></td><td>Up, down</td></tr>
+      <tr><th>Thrust</th><td><kbd>Space</kbd></td>
+        <td><kbd>Space</kbd></td><td>Left button</td></tr>
+      <tr><th>Fire lasers</th><td><kbd>Return</kbd></td>
+        <td><kbd>A</kbd></td><td>Right button</td></tr>
+      <tr><th>Fire missile</th><td><kbd>Shift</kbd></td>
+        <td><kbd>/</kbd></td><td>Middle button</td></tr>
+    </table>
+    <p>
+      <kbd>Space</kbd> on the title screen opens the menu, where
+      the cursor keys choose the controls. The mouse is the default. Fire
+      lasers starts a game. <kbd>F1</kbd> pauses and <kbd>Space</kbd> goes on. <kbd>Esc</kbd> ends the game.
+    </p>
+  </div>
+  <script>
+    const el = id => document.getElementById(id);
+    let errors = '';
+
+    var Module = {
+      canvas: el('canvas'),
+      printErr: text => {
+        console.warn(text);
+        errors += text + '\n';
+      },
+      onRuntimeInitialized: () => {
+        el('status').textContent = '';
+        el('play').disabled = false;
+      },
+      onAbort: () => {
+        el('status').textContent = 'The game crashed. Reload to try again.';
+      },
+      /* A program that has exited cannot run again, so load the page again. */
+      onExit: code => {
+        if (code === 0) {
+          location.reload();
+          return;
+        }
+        el('game').hidden = true;
+        el('status').textContent = errors + 'Reload to try again.';
+      }
+    };
+
+    el('setup').addEventListener('submit', async event => {
+      const args = [];
+      let data;
+
+      event.preventDefault();
+      el('play').disabled = true;
+      try {
+        data = new Uint8Array(await el('file').files[0].arrayBuffer());
+      } catch (e) {
+        el('status').textContent = 'Cannot read the file: ' + e.message;
+        el('play').disabled = false;
+        return;
+      }
+      if (el('mute').checked)
+        args.push('--mute');
+      if (el('cheat').checked)
+        args.push('--cheat');
+      args.push('--level', el('level').value, '/game');
+      Module.FS.writeFile('/game', data);
+      el('setup').hidden = true;
+      el('game').hidden = false;
+      document.activeElement.blur();
+      Module.callMain(args);
+    });
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>

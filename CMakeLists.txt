@@ -4,6 +4,8 @@
 #
 #   cmake -B build && cmake --build build && ctest --test-dir build
 #
+# For the web, configure with Emscripten: see README.md.
+#
 # vim: sw=2 ts=8 et
 
 cmake_minimum_required(VERSION 3.20)
@@ -47,10 +49,34 @@ add_library(MagnetoidsLib STATIC
 target_include_directories(MagnetoidsLib PUBLIC include)
 
 # The SDL3 host. Without SDL3 only the engine and the tests are built.
-find_package(SDL3 CONFIG)
+# Emscripten has SDL3 as a port, which it fetches and builds itself.
+if(EMSCRIPTEN)
+  add_library(SDL3::SDL3 INTERFACE IMPORTED)
+  target_compile_options(SDL3::SDL3 INTERFACE --use-port=sdl3)
+  target_link_options(SDL3::SDL3 INTERFACE --use-port=sdl3)
+  set(SDL3_FOUND TRUE)
+else()
+  find_package(SDL3 CONFIG)
+endif()
 if(SDL3_FOUND)
   add_executable(magnetoids apps/sdl3/Main.c)
   target_link_libraries(magnetoids PRIVATE MagnetoidsLib SDL3::SDL3)
+  if(EMSCRIPTEN)
+    # The game blocks in vsync. Asyncify lets it do so without threads, so the
+    # page needs no special headers from the server.
+    set(WEB_SHELL ${CMAKE_SOURCE_DIR}/apps/sdl3/shell.html)
+    target_link_options(magnetoids PRIVATE
+      -sASYNCIFY
+      -sASYNCIFY_STACK_SIZE=65536
+      -sALLOW_MEMORY_GROWTH
+      -sINVOKE_RUN=0
+      -sEXIT_RUNTIME=1
+      -sEXPORTED_RUNTIME_METHODS=callMain,FS
+      --shell-file=${WEB_SHELL})
+    set_target_properties(magnetoids PROPERTIES
+      SUFFIX .html
+      LINK_DEPENDS ${WEB_SHELL})
+  endif()
 else()
   message(WARNING "SDL3 not found: the magnetoids host will not be built")
 endif()
@@ -93,3 +119,11 @@ add_test(NAME DroneTest
          COMMAND DroneTest ${CMAKE_SOURCE_DIR}/full/maincode.bin)
 set_tests_properties(SoundTest SoundTestFull PlayTest PlayTestLevel DroneTest
                      PROPERTIES SKIP_RETURN_CODE 77)
+
+# Under Emscripten the tests run in Node, and read the game files from disc.
+if(EMSCRIPTEN)
+  foreach(test FloatTest SoundTest PlayTest DroneTest)
+    target_link_options(${test} PRIVATE -sNODERAWFS -sALLOW_MEMORY_GROWTH
+                                        -sEXIT_RUNTIME=1)
+  endforeach()
+endif()
