@@ -1,0 +1,60 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Builds the web version on every push and pull request, and publishes it from
+# main to https://dpt.github.io/Magnetoids-in-C/. The repository's Pages source
+# must be "GitHub Actions". The page has no game data: players choose their own.
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: mymindstorm/setup-emsdk@v16
+      with:
+        version: 7.0.5
+
+    - name: Configure
+      run: emcmake cmake -S . -B build/web -DCMAKE_BUILD_TYPE=Release
+
+    - name: Build
+      run: cmake --build build/web -j4
+
+    - name: Run tests
+      run: ctest --test-dir build/web --output-on-failure
+
+    - name: Assemble site
+      run: |
+        mkdir site
+        cp build/web/magnetoids.html site/index.html
+        cp build/web/magnetoids.js build/web/magnetoids.wasm site/
+
+    - uses: actions/upload-pages-artifact@v5
+      with:
+        path: site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+    - id: deployment
+      uses: actions/deploy-pages@v5

@@ -76,7 +76,9 @@ Multi-config generators such as Visual Studio place the executable under
 
 ### For the web
 
-With [Emscripten](https://emscripten.org/) installed:
+Each push to `main` publishes the web build at
+<https://dpt.github.io/Magnetoids-in-C/>. To build it yourself, with
+[Emscripten](https://emscripten.org/) installed:
 
 ```sh
 emcmake cmake -B build/web -DCMAKE_BUILD_TYPE=Release
