@@ -15,10 +15,15 @@
       flex-direction: column;
       align-items: center;
     }
+    /* As large as the window allows at 320 x 256. SDL follows the canvas's
+     * CSS size. */
     canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 5 / 4;
       image-rendering: pixelated;
     }
-    [hidden] {
+    [hidden], #status:empty {
       display: none !important;
     }
     form {
@@ -30,7 +35,7 @@
       width: 4em;
     }
     #game {
-      width: 640px;
+      width: min(100%, (100vh - 2em) * 5 / 4);
     }
     #status {
       white-space: pre-wrap;
